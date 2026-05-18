@@ -349,10 +349,7 @@ def create_app(
     episodes_store: EpisodesStore | None = None
     memory_summariser: MemorySummariser | None = None
     episode_recaller: EpisodeRecaller | None = None
-    if (
-        settings.memory.episodes_summarise.enabled
-        or settings.memory.episodes_recall.enabled
-    ):
+    if settings.memory.episodes_summarise.enabled or settings.memory.episodes_recall.enabled:
         episodes_store = EpisodesStore(engine, audit)
         if settings.memory.episodes_summarise.enabled and embedder is not None:
             memory_summariser = MemorySummariser(

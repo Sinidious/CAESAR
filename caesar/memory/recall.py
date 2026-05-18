@@ -151,12 +151,8 @@ class EpisodeRecaller:
             cosine = _cosine(query_vec, episode.embedding)
             if cosine < self._similarity_threshold:
                 continue
-            freshness = _freshness(
-                episode.created_at, now=now, halflife_days=self._halflife_days
-            )
-            recall_weight = _recall_weight(
-                episode.recall_count, scale=self._recall_weight_scale
-            )
+            freshness = _freshness(episode.created_at, now=now, halflife_days=self._halflife_days)
+            recall_weight = _recall_weight(episode.recall_count, scale=self._recall_weight_scale)
             score = cosine * freshness * recall_weight
             scored.append(
                 RecalledEpisode(

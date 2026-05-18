@@ -111,9 +111,7 @@ class ProactiveRunner:
         # a memory.episode.recalled row each.
         episodes_block: str | None = None
         if self._episode_recaller is not None and self._episode_recall_enabled:
-            recalled = await self._episode_recaller.recall(
-                trigger.prompt, decision_id=decision_id
-            )
+            recalled = await self._episode_recaller.recall(trigger.prompt, decision_id=decision_id)
             if recalled:
                 episodes_block = render_episodes_block(
                     [r.episode for r in recalled],

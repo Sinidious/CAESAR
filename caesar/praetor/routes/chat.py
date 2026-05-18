@@ -82,9 +82,7 @@ def _get_facts_store(request: Request) -> FactsStore | None:
 def _get_episode_recaller(request: Request) -> EpisodeRecaller | None:
     """v1.9: present when an embedder is configured. ``None`` skips recall."""
 
-    return cast(
-        "EpisodeRecaller | None", getattr(request.app.state, "episode_recaller", None)
-    )
+    return cast("EpisodeRecaller | None", getattr(request.app.state, "episode_recaller", None))
 
 
 @router.post("/v1/chat", response_model=ChatResponseBody)
@@ -98,9 +96,7 @@ async def chat(
     registry: Annotated[WorkerRegistry | None, Depends(_get_registry)],
     settings_store: Annotated[SettingsStore, Depends(_get_settings_store)],
     facts_store: Annotated[FactsStore | None, Depends(_get_facts_store)],
-    episode_recaller: Annotated[
-        EpisodeRecaller | None, Depends(_get_episode_recaller)
-    ],
+    episode_recaller: Annotated[EpisodeRecaller | None, Depends(_get_episode_recaller)],
 ) -> ChatResponseBody:
     decision_id = uuid.uuid4().hex
     overridden_prompt = await settings_store.get_system_prompt()
@@ -130,9 +126,7 @@ async def chat(
             None,
         )
         if latest_user_query is not None:
-            recalled = await episode_recaller.recall(
-                latest_user_query, decision_id=decision_id
-            )
+            recalled = await episode_recaller.recall(latest_user_query, decision_id=decision_id)
             if recalled:
                 episodes_block = render_episodes_block(
                     [r.episode for r in recalled],
