@@ -76,6 +76,23 @@ class FactsStore:
             return None
         return _row_to_fact(row)
 
+    async def get_by_id(self, fact_id: int) -> Fact | None:
+        """Return one fact by primary key, or ``None`` if missing.
+
+        The dashboard (ADR-0033 §5) routes edits/deletes by id so URLs
+        don't need to URL-encode dot-namespaced keys.
+        """
+
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    select(personal_facts).where(personal_facts.c.id == fact_id),
+                )
+            ).first()
+        if row is None:
+            return None
+        return _row_to_fact(row)
+
     async def list_all(self) -> list[Fact]:
         """Return every fact, ordered by ``last_confirmed_at`` DESC.
 

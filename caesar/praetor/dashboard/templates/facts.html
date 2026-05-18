@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}CAESAR — facts{% endblock %}
+{% block content %}
+  <section class="facts">
+    <h2>What CAESAR has remembered about you</h2>
+    <p class="hint">
+      Personal facts extracted from your past conversations (ADR-0033).
+      Each row was inferred by the
+      <code>memory.extract</code> worker and folded into the brain's
+      system prompt on every chat. Correct or delete anything that
+      looks wrong — your edits are audited as
+      <code>memory.fact.user_edited</code> /
+      <code>memory.fact.user_deleted</code>.
+    </p>
+
+    {% if not facts %}
+      <p class="empty">
+        Nothing yet. CAESAR adds facts here as you reveal them in
+        chat. Make sure
+        <code>CAESAR_MEMORY__FACTS_EXTRACT__ENABLED</code> is
+        <code>true</code> and the
+        <a href="https://github.com/Sinidious/CAESAR/blob/main/docs/adr/0033-personal-facts.md"><code>memory_extract</code></a>
+        task is routed to a sensible model.
+      </p>
+    {% else %}
+      <table class="facts-table">
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Value</th>
+            <th>Confidence</th>
+            <th>Last seen</th>
+            <th>Source</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fact in facts %}
+            <tr>
+              <td><code>{{ fact.key }}</code></td>
+              <td>
+                <form
+                  method="post"
+                  action="/dashboard/facts/{{ fact.id }}/edit"
+                  class="inline facts-edit-form"
+                >
+                  <input
+                    type="text"
+                    name="value"
+                    value="{{ fact.value }}"
+                    required
+                    maxlength="2048"
+                  />
+                  <input
+                    type="number"
+                    name="confidence"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value="{{ '%.2f' % fact.confidence }}"
+                  />
+                  <button type="submit">save</button>
+                </form>
+              </td>
+              <td class="confidence">{{ '%.2f' % fact.confidence }}</td>
+              <td>
+                <time datetime="{{ fact.last_confirmed_at.isoformat() }}">
+                  {{ fact.last_confirmed_at.strftime('%Y-%m-%d %H:%M') }}
+                </time>
+              </td>
+              <td>
+                {% if fact.source_audit_id %}
+                  <a href="/dashboard?highlight={{ fact.source_audit_id }}">#{{ fact.source_audit_id }}</a>
+                {% else %}
+                  <span class="hint">manual</span>
+                {% endif %}
+              </td>
+              <td>
+                <form
+                  method="post"
+                  action="/dashboard/facts/{{ fact.id }}/delete"
+                  class="inline facts-delete-form"
+                  onsubmit="return confirm('Delete this fact?');"
+                >
+                  <button type="submit" class="danger">delete</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </section>
+{% endblock %}

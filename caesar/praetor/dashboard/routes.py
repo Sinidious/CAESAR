@@ -24,6 +24,7 @@ from caesar.db.schema import audit_log
 from caesar.db.settings_store import SettingsStore
 from caesar.legion.registry import WorkerRegistry
 from caesar.log import get_logger
+from caesar.memory.facts import FactsStore
 from caesar.praetor.audit_bus import AuditEventBus
 from caesar.praetor.dashboard.auth import (
     derive_signing_key,
@@ -73,6 +74,12 @@ def _login_rate_limiter_from(request: Request) -> LoginRateLimiter:
     return cast(LoginRateLimiter, request.app.state.login_rate_limiter)
 
 
+def _facts_store_from(request: Request) -> FactsStore:
+    """v1.8 (ADR-0033): facts_store is always attached by the lifespan."""
+
+    return cast(FactsStore, request.app.state.facts_store)
+
+
 def _client_key(request: Request) -> str:
     """Identifier for rate-limit bucketing. Source IP, or 'unknown'."""
 
@@ -87,6 +94,7 @@ SettingsStoreDep = Annotated[SettingsStore, Depends(_settings_store_from)]
 AuditDep = Annotated[AuditLogger, Depends(_audit_from)]
 CaesarSettingsDep = Annotated[CaesarSettings, Depends(_caesar_settings_from)]
 LoginRateLimiterDep = Annotated[LoginRateLimiter, Depends(_login_rate_limiter_from)]
+FactsStoreDep = Annotated[FactsStore, Depends(_facts_store_from)]
 SessionDep = Annotated[None, Depends(require_session)]
 
 
@@ -256,6 +264,68 @@ def build_router() -> APIRouter:
                 "saved": True,
             },
         )
+
+    @router.get("/facts", response_class=HTMLResponse)
+    async def facts_page(
+        request: Request,
+        _: SessionDep,
+        store: FactsStoreDep,
+    ) -> HTMLResponse:
+        """List every personal fact CAESAR has remembered.
+
+        v1.8 (ADR-0033 §5). Operator can edit / delete each row;
+        edits route by id so dot-namespaced keys don't need URL
+        encoding.
+        """
+
+        facts = await store.list_all()
+        return templates.TemplateResponse(
+            request, "facts.html", {"facts": facts, "saved_key": None}
+        )
+
+    @router.post("/facts/{fact_id}/edit", response_model=None)
+    async def facts_edit(
+        request: Request,
+        _: SessionDep,
+        store: FactsStoreDep,
+        fact_id: int,
+        value: Annotated[str, Form()],
+        confidence: Annotated[float, Form()] = 1.0,
+    ) -> RedirectResponse:
+        existing = await store.get_by_id(fact_id)
+        if existing is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="fact not found")
+        cleaned = value.strip()
+        if not cleaned:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="value must be non-empty")
+        clamped_confidence = max(0.0, min(1.0, confidence))
+        await store.user_edit(key=existing.key, value=cleaned, confidence=clamped_confidence)
+        logger.info(
+            "dashboard.facts.edited",
+            fact_id=fact_id,
+            key=existing.key,
+            source_ip=_client_key(request),
+        )
+        return RedirectResponse(url="/dashboard/facts", status_code=status.HTTP_303_SEE_OTHER)
+
+    @router.post("/facts/{fact_id}/delete", response_model=None)
+    async def facts_delete(
+        request: Request,
+        _: SessionDep,
+        store: FactsStoreDep,
+        fact_id: int,
+    ) -> RedirectResponse:
+        existing = await store.get_by_id(fact_id)
+        if existing is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="fact not found")
+        await store.user_delete(existing.key)
+        logger.info(
+            "dashboard.facts.deleted",
+            fact_id=fact_id,
+            key=existing.key,
+            source_ip=_client_key(request),
+        )
+        return RedirectResponse(url="/dashboard/facts", status_code=status.HTTP_303_SEE_OTHER)
 
     @router.get("/audit/stream")
     async def audit_stream(_: SessionDep, bus: BusDep) -> StreamingResponse:
