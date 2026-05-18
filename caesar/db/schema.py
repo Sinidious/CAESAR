@@ -102,3 +102,40 @@ Singleton row (``id=1``). Tracks the highest ``audit_log.id`` the
 extractor has already processed so a restart resumes where it left
 off without reprocessing every historical chat.
 """
+
+
+episode_summaries = Table(
+    "episode_summaries",
+    metadata,
+    C("id", Integer, primary_key=True, autoincrement=True),
+    C("audit_log_id", Integer, nullable=False, unique=True, index=True),
+    C("summary", String, nullable=False),
+    C("embedding", JSON, nullable=False),
+    C("model", String(64), nullable=False),
+    C("created_at", DateTime(timezone=True), nullable=False, index=True),
+    C("last_recalled_at", DateTime(timezone=True), nullable=True),
+    C("recall_count", Integer, nullable=False, default=0),
+)
+"""Per-chat episode summaries with embeddings (ADR-0034, v1.9).
+
+One row per ``chat.completed`` audit row that the summariser has
+processed. ``UNIQUE(audit_log_id)`` means re-runs are idempotent
+(same row → same id, summary replaces in place). ``recall_count``
+and ``last_recalled_at`` feed the importance score so episodes
+recently surfaced rank higher in subsequent recalls.
+"""
+
+
+memory_summarise_cursor = Table(
+    "memory_summarise_cursor",
+    metadata,
+    C("id", Integer, primary_key=True),
+    C("last_audit_id", Integer, nullable=False, default=0),
+    C("updated_at", DateTime(timezone=True), nullable=False),
+)
+"""Cursor row for the v1.9 ``memory.summarise`` worker (ADR-0034).
+
+Singleton row (``id=1``). Tracks the highest ``audit_log.id`` the
+summariser has already processed. Same shape as
+``memory_extract_cursor``; v1.8 and v1.9 advance independently.
+"""
