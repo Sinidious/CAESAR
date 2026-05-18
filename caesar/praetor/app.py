@@ -35,6 +35,8 @@ from caesar.llm.ollama import OllamaProvider
 from caesar.llm.openai import OpenAIProvider
 from caesar.llm.router import TaskRouter
 from caesar.log import configure_logging, get_logger
+from caesar.memory.extract import MemoryExtractor
+from caesar.memory.facts import FactsStore
 from caesar.memory.retention import RetentionSweeper
 from caesar.memory.semantic import SemanticIndexer
 from caesar.metrics import register_app_collector, unregister_collector
@@ -317,6 +319,19 @@ def create_app(
             event_types=settings.semantic.indexed_event_types,
             interval_seconds=settings.semantic.indexer_interval_seconds,
         )
+    # v1.8 (ADR-0033): facts store is cheap to construct (just an engine
+    # wrapper); always attach it. The chat route + ProactiveRunner check
+    # the inject toggle before reading.
+    facts_store = FactsStore(engine, audit)
+    memory_extractor: MemoryExtractor | None = None
+    if settings.memory.facts_extract.enabled:
+        memory_extractor = MemoryExtractor(
+            engine,
+            gateway,
+            facts_store,
+            interval_seconds=settings.memory.facts_extract.interval_seconds,
+            batch_size=settings.memory.facts_extract.batch_size,
+        )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -341,6 +356,8 @@ def create_app(
         sweeper.start_background()
         if semantic_indexer is not None:
             semantic_indexer.start_background()
+        if memory_extractor is not None:
+            memory_extractor.start_background()
         scheduler: Scheduler | None = None
         ha_driver: HAEventDriver | None = None
         webhook_dispatcher: WebhookDispatcher | None = None
@@ -367,6 +384,10 @@ def create_app(
                 settings_store=settings_store,
                 default_model=settings.llm.model,
                 default_prompt=settings.llm.system_prompt,
+                facts_store=facts_store,
+                facts_inject_enabled=settings.memory.facts_inject.enabled,
+                facts_max=settings.memory.facts_inject.max_facts,
+                facts_max_chars=settings.memory.facts_inject.max_chars,
             )
             scheduler = Scheduler(
                 triggers_config.triggers,
@@ -427,6 +448,8 @@ def create_app(
                 await ha_driver.stop()
             if scheduler is not None:
                 await scheduler.stop()
+            if memory_extractor is not None:
+                await memory_extractor.stop_background()
             if semantic_indexer is not None:
                 await semantic_indexer.stop_background()
             await sweeper.stop_background()
@@ -463,6 +486,10 @@ def create_app(
     app.state.semantic_indexer = semantic_indexer
     app.state.audit_bus = audit_bus
     app.state.settings_store = settings_store
+    # v1.8 (ADR-0033): facts store always present so the /v1/chat route
+    # can use it via dependency injection. Toggle is at the memory.facts_inject
+    # level, not here.
+    app.state.facts_store = facts_store
     app.state.login_rate_limiter = LoginRateLimiter()
     # ADR-0032: webhook dispatcher is populated by the lifespan when
     # triggers.yaml has at least one armed webhook trigger. Default

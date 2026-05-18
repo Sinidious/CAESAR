@@ -29,6 +29,8 @@ from caesar.ha.client import HAClient
 from caesar.legion.registry import WorkerRegistry
 from caesar.llm.gateway import ChatMessage, LLMGateway
 from caesar.log import get_logger
+from caesar.memory.facts import FactsStore
+from caesar.memory.templates import render_facts_block
 from caesar.policy.engine import Policy
 from caesar.proactive.triggers import Trigger
 
@@ -49,6 +51,10 @@ class ProactiveRunner:
         settings_store: SettingsStore,
         default_model: str,
         default_prompt: str,
+        facts_store: FactsStore | None = None,
+        facts_inject_enabled: bool = True,
+        facts_max: int = 30,
+        facts_max_chars: int = 2048,
     ) -> None:
         self._gateway = gateway
         self._ha = ha
@@ -58,6 +64,10 @@ class ProactiveRunner:
         self._settings_store = settings_store
         self._default_model = default_model
         self._default_prompt = default_prompt
+        self._facts_store = facts_store
+        self._facts_inject_enabled = facts_inject_enabled
+        self._facts_max = facts_max
+        self._facts_max_chars = facts_max_chars
 
     async def fire(self, trigger: Trigger) -> None:
         """Run ``trigger.prompt`` through the brain graph.
@@ -78,7 +88,17 @@ class ProactiveRunner:
         decision_id = f"proactive-{trigger.id}-{uuid.uuid4().hex[:12]}"
         overridden = await self._settings_store.get_system_prompt()
         effective_prompt = overridden or self._default_prompt
-        system = compose_system_prompt(effective_prompt, proactive=True)
+        # v1.8 (ADR-0033): inject personal facts into the proactive run
+        # too. The fact extractor's signal that "the operator told me X"
+        # matters at least as much in proactive prompts as reactive ones.
+        facts_block: str | None = None
+        if self._facts_store is not None and self._facts_inject_enabled:
+            facts_block = render_facts_block(
+                await self._facts_store.list_all(),
+                max_facts=self._facts_max,
+                max_chars=self._facts_max_chars,
+            )
+        system = compose_system_prompt(effective_prompt, proactive=True, facts_block=facts_block)
         graph = build_brain_graph(
             gateway=self._gateway,
             ha=self._ha,

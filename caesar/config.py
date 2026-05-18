@@ -202,6 +202,21 @@ class FactsExtractSettings(BaseModel):
     batch_size: int = Field(default=8, ge=1, le=128)
 
 
+class FactsInjectSettings(BaseModel):
+    """v1.8 fact-injection retrieval shape (ADR-0033 §3).
+
+    The retrieval side is independent of extraction: operators can run
+    extraction-only (collect facts for the dashboard but don't change
+    brain behaviour) or inject-only (curate facts manually via the
+    dashboard, no extractor). Default-on so configuring extraction
+    immediately produces brain-visible memory.
+    """
+
+    enabled: bool = True
+    max_facts: int = Field(default=30, ge=0, le=500)
+    max_chars: int = Field(default=2048, ge=0, le=32768)
+
+
 class MemorySettings(BaseModel):
     """Episodic-memory retention (ADR-0020) + facts extraction (ADR-0033).
 
@@ -221,6 +236,7 @@ class MemorySettings(BaseModel):
     sweep_interval_seconds: float = 3600.0
     audit_max_string_chars: int = 16384
     facts_extract: FactsExtractSettings = Field(default_factory=FactsExtractSettings)
+    facts_inject: FactsInjectSettings = Field(default_factory=FactsInjectSettings)
 
 
 class DashboardSettings(BaseModel):

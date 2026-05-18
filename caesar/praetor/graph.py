@@ -67,6 +67,11 @@ class BrainState(TypedDict, total=False):
     decision_id: str
     response: ChatResponse
     iteration: int
+    # v1.8 (ADR-0033): pre-rendered facts block inserted between the
+    # safety preamble and the operator prompt. Computed once at the
+    # entry point (/v1/chat or ProactiveRunner.fire) so every iteration
+    # of the tool-use loop sees the same facts.
+    facts_block: str | None
 
 
 CALL_SERVICE_TOOL = ToolDefinition(
@@ -398,7 +403,10 @@ def build_brain_graph(
             ):
                 response = await gateway.complete(
                     state.get("messages", []),
-                    system=compose_system_prompt(state.get("system")),
+                    system=compose_system_prompt(
+                        state.get("system"),
+                        facts_block=state.get("facts_block"),
+                    ),
                     model=state.get("model"),
                     tools=tools or None,
                     task="chat",
