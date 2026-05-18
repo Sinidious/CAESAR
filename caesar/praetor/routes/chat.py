@@ -22,6 +22,8 @@ from caesar.db.settings_store import SettingsStore
 from caesar.ha.client import HAClient
 from caesar.legion.registry import WorkerRegistry
 from caesar.llm.gateway import ChatMessage, ChatResponse, LLMGateway
+from caesar.memory.facts import FactsStore
+from caesar.memory.templates import render_facts_block
 from caesar.metrics import CHAT_DURATION
 from caesar.policy.engine import Policy
 from caesar.praetor.graph import build_brain_graph
@@ -70,6 +72,12 @@ def _get_settings_store(request: Request) -> SettingsStore:
     return cast(SettingsStore, request.app.state.settings_store)
 
 
+def _get_facts_store(request: Request) -> FactsStore | None:
+    """v1.8: facts store is wired in the lifespan when configured."""
+
+    return cast("FactsStore | None", getattr(request.app.state, "facts_store", None))
+
+
 @router.post("/v1/chat", response_model=ChatResponseBody)
 async def chat(
     body: ChatRequest,
@@ -80,10 +88,24 @@ async def chat(
     policy: Annotated[Policy, Depends(_get_policy)],
     registry: Annotated[WorkerRegistry | None, Depends(_get_registry)],
     settings_store: Annotated[SettingsStore, Depends(_get_settings_store)],
+    facts_store: Annotated[FactsStore | None, Depends(_get_facts_store)],
 ) -> ChatResponseBody:
     decision_id = uuid.uuid4().hex
     overridden_prompt = await settings_store.get_system_prompt()
     effective_prompt = overridden_prompt or settings.llm.system_prompt
+
+    # v1.8 (ADR-0033): inject personal facts into the system prompt.
+    # Computed once here so every iteration of the brain's tool-use
+    # loop sees the same block.
+    facts_block: str | None = None
+    inject_cfg = settings.memory.facts_inject
+    if facts_store is not None and inject_cfg.enabled:
+        facts_block = render_facts_block(
+            await facts_store.list_all(),
+            max_facts=inject_cfg.max_facts,
+            max_chars=inject_cfg.max_chars,
+        )
+
     graph = build_brain_graph(gateway=gateway, ha=ha, policy=policy, audit=audit, registry=registry)
     with CHAT_DURATION.time():
         state = await graph.ainvoke(
@@ -93,6 +115,7 @@ async def chat(
                 "model": body.model or settings.llm.model,
                 "decision_id": decision_id,
                 "iteration": 0,
+                "facts_block": facts_block,
             }
         )
     response: ChatResponse = state["response"]

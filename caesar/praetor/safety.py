@@ -62,18 +62,29 @@ Behave accordingly:
 """
 
 
-def compose_system_prompt(operator_prompt: str | None, *, proactive: bool = False) -> str:
+def compose_system_prompt(
+    operator_prompt: str | None,
+    *,
+    proactive: bool = False,
+    facts_block: str | None = None,
+) -> str:
     """Prepend the safety preamble to the operator's prompt.
 
     When ``proactive`` is true, an additional proactive-run preamble is
-    inserted between the safety preamble and the operator prompt. The
-    operator prompt remains last so it can refine but not undo the
-    safety + proactive guidance.
+    inserted between the safety preamble and the operator prompt.
+
+    When ``facts_block`` is provided (v1.8, ADR-0033), it sits between
+    the proactive preamble (if any) and the operator prompt — so the
+    brain reads "safety → proactive bias → known facts → operator
+    persona". The operator prompt remains last so it can refine but
+    not undo the safety + proactive + facts guidance.
     """
 
     parts = [BRAIN_SAFETY_PREAMBLE]
     if proactive:
         parts.append(PROACTIVE_PREAMBLE)
+    if facts_block:
+        parts.append(facts_block)
     if operator_prompt:
         parts.append(operator_prompt)
     return "\n".join(parts)
