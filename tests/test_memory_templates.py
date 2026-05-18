@@ -2,14 +2,38 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+from caesar.memory.episodes import Episode
 from caesar.memory.facts import Fact
 from caesar.memory.templates import (
+    EPISODES_BLOCK_HEADER,
     FACTS_BLOCK_HEADER,
+    _relative_time,
+    render_episodes_block,
     render_fact,
     render_facts_block,
 )
+
+
+def _episode(
+    *,
+    summary: str,
+    age_days: float = 1.0,
+    recall_count: int = 0,
+    now: datetime | None = None,
+) -> Episode:
+    reference = now or datetime.now(UTC)
+    return Episode(
+        id=1,
+        audit_log_id=1,
+        summary=summary,
+        embedding=[0.1],
+        model="m",
+        created_at=reference - timedelta(days=age_days),
+        last_recalled_at=None,
+        recall_count=recall_count,
+    )
 
 
 def _fact(
@@ -136,3 +160,88 @@ def test_render_facts_block_returns_none_when_nothing_fits() -> None:
     facts = [_fact("preference.something_very_long", "a" * 200)]
     # Header alone is ~21 chars; one bullet costs at least the sentence + 5.
     assert render_facts_block(facts, max_chars=30) is None
+
+
+# --- _relative_time (v1.9) --------------------------------------------
+
+
+def test_relative_time_just_now() -> None:
+    now = datetime.now(UTC)
+    assert _relative_time(now, now=now) == "just now"
+
+
+def test_relative_time_minutes_and_hours() -> None:
+    now = datetime.now(UTC)
+    assert _relative_time(now - timedelta(minutes=1), now=now) == "1 minute ago"
+    assert _relative_time(now - timedelta(minutes=45), now=now) == "45 minutes ago"
+    assert _relative_time(now - timedelta(hours=1), now=now) == "1 hour ago"
+    assert _relative_time(now - timedelta(hours=5), now=now) == "5 hours ago"
+
+
+def test_relative_time_days_to_year() -> None:
+    now = datetime.now(UTC)
+    assert _relative_time(now - timedelta(days=1), now=now) == "yesterday"
+    assert _relative_time(now - timedelta(days=3), now=now) == "3 days ago"
+    assert _relative_time(now - timedelta(days=8), now=now) == "last week"
+    assert _relative_time(now - timedelta(days=21), now=now) == "3 weeks ago"
+    assert _relative_time(now - timedelta(days=90), now=now) == "3 months ago"
+    assert _relative_time(now - timedelta(days=400), now=now) == "1 year ago"
+    assert _relative_time(now - timedelta(days=800), now=now) == "2 years ago"
+
+
+def test_relative_time_clamps_future_to_just_now() -> None:
+    """Clock skew shouldn't render '-5 minutes ago'."""
+
+    now = datetime.now(UTC)
+    assert _relative_time(now + timedelta(minutes=5), now=now) == "just now"
+
+
+# --- render_episodes_block (v1.9) --------------------------------------
+
+
+def test_render_episodes_block_empty_input_returns_none() -> None:
+    assert render_episodes_block([]) is None
+
+
+def test_render_episodes_block_renders_header_and_bullets() -> None:
+    now = datetime.now(UTC)
+    episodes = [
+        _episode(summary="We talked about Portugal.", age_days=2, now=now),
+        _episode(summary="We talked about coffee.", age_days=10, now=now),
+    ]
+    out = render_episodes_block(episodes, now=now)
+    assert out is not None
+    assert out.startswith(EPISODES_BLOCK_HEADER)
+    assert "Portugal" in out
+    assert "coffee" in out
+    # Relative phrasing comes from _relative_time, not raw timestamps.
+    assert "2 days ago" in out
+    assert "last week" in out
+
+
+def test_render_episodes_block_respects_max_chars() -> None:
+    """Long summaries past the budget drop off; what fits, fits."""
+
+    now = datetime.now(UTC)
+    episodes = [
+        _episode(summary="Short one.", age_days=1, now=now),
+        _episode(summary="L" + "o" * 500 + "ng one.", age_days=1, now=now),
+    ]
+    out = render_episodes_block(episodes, now=now, max_chars=200)
+    assert out is not None
+    assert "Short one." in out
+    assert "Long" not in out
+
+
+def test_render_episodes_block_returns_none_when_max_chars_zero() -> None:
+    now = datetime.now(UTC)
+    episodes = [_episode(summary="x", age_days=1, now=now)]
+    assert render_episodes_block(episodes, now=now, max_chars=0) is None
+
+
+def test_render_episodes_block_returns_none_when_nothing_fits() -> None:
+    """When every candidate is larger than the budget, return None."""
+
+    now = datetime.now(UTC)
+    episodes = [_episode(summary="L" + "o" * 500 + "ng one.", age_days=1, now=now)]
+    assert render_episodes_block(episodes, now=now, max_chars=40) is None

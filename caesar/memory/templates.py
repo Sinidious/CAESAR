@@ -22,7 +22,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
+from caesar.memory.episodes import Episode
 from caesar.memory.facts import Fact
 
 # Conservative default; ADR-0033 §3 caps at 30 facts / 2048 chars.
@@ -30,6 +32,7 @@ DEFAULT_MAX_FACTS = 30
 DEFAULT_MAX_CHARS = 2048
 
 FACTS_BLOCK_HEADER = "What you've told me:"
+EPISODES_BLOCK_HEADER = "Possibly relevant past conversations:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,3 +141,76 @@ def render_facts_block(
 
     body = "\n".join(f"  - {s}" for s in sentences)
     return f"{FACTS_BLOCK_HEADER}\n{body}"
+
+
+def _relative_time(then: datetime, *, now: datetime) -> str:
+    """Human-readable age phrase for an episode timestamp.
+
+    Chooses the largest unit that produces a non-trivial number so the
+    LLM gets calendar-note phrasing ("3 days ago", "last week", "2
+    months ago") instead of raw timestamps it would have to interpret.
+    """
+
+    delta = now - then
+    seconds = max(int(delta.total_seconds()), 0)
+    minutes = seconds // 60
+    hours = minutes // 60
+    days = hours // 24
+    if days >= 365:
+        years = days // 365
+        return "1 year ago" if years == 1 else f"{years} years ago"
+    if days >= 60:
+        months = days // 30
+        return f"{months} months ago"
+    if days >= 14:
+        weeks = days // 7
+        return f"{weeks} weeks ago"
+    if days >= 7:
+        return "last week"
+    if days >= 1:
+        return "yesterday" if days == 1 else f"{days} days ago"
+    if hours >= 1:
+        return "1 hour ago" if hours == 1 else f"{hours} hours ago"
+    if minutes >= 1:
+        return "1 minute ago" if minutes == 1 else f"{minutes} minutes ago"
+    return "just now"
+
+
+def render_episodes_block(
+    episodes: Iterable[Episode],
+    *,
+    now: datetime | None = None,
+    max_chars: int = DEFAULT_MAX_CHARS,
+) -> str | None:
+    """Render ranked episodes as a brain-ready system-prompt block.
+
+    ``episodes`` is expected to be the already-ranked top-K from
+    :class:`caesar.memory.recall.EpisodeRecaller.recall` — the caller
+    owns scoring and ordering; this function only renders.
+
+    Returns ``None`` when there are no episodes or every candidate
+    exceeds the char budget. Callers can pass the result directly into
+    ``compose_system_prompt(..., episodes_block=...)``.
+    """
+
+    if max_chars <= 0:
+        return None
+    reference = now if now is not None else datetime.now(UTC)
+
+    sentences: list[str] = []
+    char_budget = max_chars - len(EPISODES_BLOCK_HEADER) - 1  # one newline
+    for episode in episodes:
+        when = _relative_time(episode.created_at, now=reference)
+        line = f"{when}: {episode.summary.strip()}"
+        # Account for the "  - " bullet prefix + trailing newline.
+        cost = len(line) + 5
+        if cost > char_budget:
+            break
+        sentences.append(line)
+        char_budget -= cost
+
+    if not sentences:
+        return None
+
+    body = "\n".join(f"  - {s}" for s in sentences)
+    return f"{EPISODES_BLOCK_HEADER}\n{body}"

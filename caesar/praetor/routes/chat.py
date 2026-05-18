@@ -23,7 +23,8 @@ from caesar.ha.client import HAClient
 from caesar.legion.registry import WorkerRegistry
 from caesar.llm.gateway import ChatMessage, ChatResponse, LLMGateway
 from caesar.memory.facts import FactsStore
-from caesar.memory.templates import render_facts_block
+from caesar.memory.recall import EpisodeRecaller
+from caesar.memory.templates import render_episodes_block, render_facts_block
 from caesar.metrics import CHAT_DURATION
 from caesar.policy.engine import Policy
 from caesar.praetor.graph import build_brain_graph
@@ -78,6 +79,12 @@ def _get_facts_store(request: Request) -> FactsStore | None:
     return cast("FactsStore | None", getattr(request.app.state, "facts_store", None))
 
 
+def _get_episode_recaller(request: Request) -> EpisodeRecaller | None:
+    """v1.9: present when an embedder is configured. ``None`` skips recall."""
+
+    return cast("EpisodeRecaller | None", getattr(request.app.state, "episode_recaller", None))
+
+
 @router.post("/v1/chat", response_model=ChatResponseBody)
 async def chat(
     body: ChatRequest,
@@ -89,6 +96,7 @@ async def chat(
     registry: Annotated[WorkerRegistry | None, Depends(_get_registry)],
     settings_store: Annotated[SettingsStore, Depends(_get_settings_store)],
     facts_store: Annotated[FactsStore | None, Depends(_get_facts_store)],
+    episode_recaller: Annotated[EpisodeRecaller | None, Depends(_get_episode_recaller)],
 ) -> ChatResponseBody:
     decision_id = uuid.uuid4().hex
     overridden_prompt = await settings_store.get_system_prompt()
@@ -106,6 +114,25 @@ async def chat(
             max_chars=inject_cfg.max_chars,
         )
 
+    # v1.9 (ADR-0034 §3): auto-recall against the latest user message.
+    # Computed once per turn — the recaller bumps recall_count and
+    # emits memory.episode.recalled rows on every surfaced episode,
+    # so the audit timeline shows what got pulled in and why.
+    episodes_block: str | None = None
+    recall_cfg = settings.memory.episodes_recall
+    if episode_recaller is not None and recall_cfg.enabled:
+        latest_user_query: str | None = next(
+            (m.content for m in reversed(body.messages) if m.role == "user" and m.content),
+            None,
+        )
+        if latest_user_query is not None:
+            recalled = await episode_recaller.recall(latest_user_query, decision_id=decision_id)
+            if recalled:
+                episodes_block = render_episodes_block(
+                    [r.episode for r in recalled],
+                    max_chars=recall_cfg.max_chars,
+                )
+
     graph = build_brain_graph(gateway=gateway, ha=ha, policy=policy, audit=audit, registry=registry)
     with CHAT_DURATION.time():
         state = await graph.ainvoke(
@@ -116,6 +143,7 @@ async def chat(
                 "decision_id": decision_id,
                 "iteration": 0,
                 "facts_block": facts_block,
+                "episodes_block": episodes_block,
             }
         )
     response: ChatResponse = state["response"]
