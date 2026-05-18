@@ -117,6 +117,7 @@ nav:
       - "0031 — HA event triggers": adr/0031-ha-event-triggers.md
       - "0032 — Webhook triggers": adr/0032-webhook-triggers.md
       - "0033 — Personal facts": adr/0033-personal-facts.md
+      - "0034 — Episodes and decay": adr/0034-episodes-and-decay.md
 
 validation:
   omitted_files: warn
