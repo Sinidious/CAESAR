@@ -59,3 +59,4 @@ Small fixes, refactors, tests, and doc-only changes do not need an ADR.
 | 0031 | [HA event triggers: subscribe, match, fire the brain](0031-ha-event-triggers.md) | Accepted |
 | 0032 | [Webhook triggers: third Trigger source variant](0032-webhook-triggers.md) | Accepted |
 | 0033 | [Personal facts: making CAESAR remember what you told it](0033-personal-facts.md) | Accepted |
+| 0034 | [Episodes and decay: making semantic recall actually useful](0034-episodes-and-decay.md) | Accepted |
