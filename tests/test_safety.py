@@ -49,6 +49,40 @@ def test_compose_without_operator_prompt_returns_preamble_only() -> None:
     assert compose_system_prompt("") == BRAIN_SAFETY_PREAMBLE
 
 
+def test_compose_with_episodes_block_slots_after_facts() -> None:
+    """v1.9: facts → episodes → operator. Persona stays closest to the user turn."""
+
+    composed = compose_system_prompt(
+        "Be concise.",
+        facts_block="What you've told me:\n  - Your dog's name is Beans.",
+        episodes_block="Possibly relevant past conversations:\n  - 2 days ago: We talked about Portugal.",
+    )
+    assert composed.startswith(BRAIN_SAFETY_PREAMBLE)
+    facts_idx = composed.index("What you've told me")
+    episodes_idx = composed.index("Possibly relevant past conversations")
+    operator_idx = composed.index("Be concise.")
+    assert facts_idx < episodes_idx < operator_idx
+
+
+def test_compose_episodes_block_alone_without_facts() -> None:
+    composed = compose_system_prompt(
+        "Be concise.",
+        episodes_block="Possibly relevant past conversations:\n  - 1 day ago: x",
+    )
+    assert "Possibly relevant past conversations" in composed
+    # Operator prompt still last.
+    assert composed.endswith("Be concise.")
+
+
+def test_compose_omits_episodes_block_when_none_or_empty() -> None:
+    """Empty / None blocks shouldn't insert a header-only stub."""
+
+    composed_none = compose_system_prompt("Be concise.", episodes_block=None)
+    composed_empty = compose_system_prompt("Be concise.", episodes_block="")
+    assert "Possibly relevant past conversations" not in composed_none
+    assert "Possibly relevant past conversations" not in composed_empty
+
+
 def test_preamble_warns_about_tool_result_content() -> None:
     """Verify the preamble carries the key safety messages.
 

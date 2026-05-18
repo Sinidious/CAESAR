@@ -35,10 +35,13 @@ from caesar.llm.ollama import OllamaProvider
 from caesar.llm.openai import OpenAIProvider
 from caesar.llm.router import TaskRouter
 from caesar.log import configure_logging, get_logger
+from caesar.memory.episodes import EpisodesStore
 from caesar.memory.extract import MemoryExtractor
 from caesar.memory.facts import FactsStore
+from caesar.memory.recall import EpisodeRecaller
 from caesar.memory.retention import RetentionSweeper
 from caesar.memory.semantic import SemanticIndexer
+from caesar.memory.summarise import MemorySummariser
 from caesar.metrics import register_app_collector, unregister_collector
 from caesar.policy.allowlist import AllowlistPolicy
 from caesar.policy.engine import DenyAllPolicy, Policy
@@ -310,9 +313,17 @@ def create_app(
         retention_days=settings.memory.retention_days,
         interval_seconds=settings.memory.sweep_interval_seconds,
     )
-    embedder: Embedder | None = _default_embedder(settings) if settings.semantic.enabled else None
+    # v1.9 (ADR-0034): the summariser and the auto-recall path both
+    # need an Embedder, so build it whenever any of the three features
+    # needs one — not only when v0.4 semantic recall is enabled.
+    needs_embedder = (
+        settings.semantic.enabled
+        or settings.memory.episodes_summarise.enabled
+        or settings.memory.episodes_recall.enabled
+    )
+    embedder: Embedder | None = _default_embedder(settings) if needs_embedder else None
     semantic_indexer: SemanticIndexer | None = None
-    if embedder is not None:
+    if embedder is not None and settings.semantic.enabled:
         semantic_indexer = SemanticIndexer(
             engine,
             embedder,
@@ -332,6 +343,39 @@ def create_app(
             interval_seconds=settings.memory.facts_extract.interval_seconds,
             batch_size=settings.memory.facts_extract.batch_size,
         )
+    # v1.9 (ADR-0034): episodes store is cheap (engine wrapper); attach
+    # it whenever any v1.9 feature is enabled. The summariser writes
+    # through it; the recaller reads from it.
+    episodes_store: EpisodesStore | None = None
+    memory_summariser: MemorySummariser | None = None
+    episode_recaller: EpisodeRecaller | None = None
+    if (
+        settings.memory.episodes_summarise.enabled
+        or settings.memory.episodes_recall.enabled
+    ):
+        episodes_store = EpisodesStore(engine, audit)
+        if settings.memory.episodes_summarise.enabled and embedder is not None:
+            memory_summariser = MemorySummariser(
+                engine,
+                gateway,
+                embedder,
+                episodes_store,
+                audit,
+                interval_seconds=settings.memory.episodes_summarise.interval_seconds,
+                batch_size=settings.memory.episodes_summarise.batch_size,
+            )
+        if settings.memory.episodes_recall.enabled and embedder is not None:
+            recall_cfg = settings.memory.episodes_recall
+            episode_recaller = EpisodeRecaller(
+                episodes_store,
+                embedder,
+                audit,
+                top_k=recall_cfg.top_k,
+                similarity_threshold=recall_cfg.similarity_threshold,
+                max_age_days=recall_cfg.max_age_days,
+                halflife_days=recall_cfg.halflife_days,
+                recall_weight_scale=recall_cfg.recall_weight_scale,
+            )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -358,6 +402,8 @@ def create_app(
             semantic_indexer.start_background()
         if memory_extractor is not None:
             memory_extractor.start_background()
+        if memory_summariser is not None:
+            memory_summariser.start_background()
         scheduler: Scheduler | None = None
         ha_driver: HAEventDriver | None = None
         webhook_dispatcher: WebhookDispatcher | None = None
@@ -388,6 +434,9 @@ def create_app(
                 facts_inject_enabled=settings.memory.facts_inject.enabled,
                 facts_max=settings.memory.facts_inject.max_facts,
                 facts_max_chars=settings.memory.facts_inject.max_chars,
+                episode_recaller=episode_recaller,
+                episode_recall_enabled=settings.memory.episodes_recall.enabled,
+                episode_recall_max_chars=settings.memory.episodes_recall.max_chars,
             )
             scheduler = Scheduler(
                 triggers_config.triggers,
@@ -448,6 +497,8 @@ def create_app(
                 await ha_driver.stop()
             if scheduler is not None:
                 await scheduler.stop()
+            if memory_summariser is not None:
+                await memory_summariser.stop_background()
             if memory_extractor is not None:
                 await memory_extractor.stop_background()
             if semantic_indexer is not None:
@@ -490,6 +541,11 @@ def create_app(
     # can use it via dependency injection. Toggle is at the memory.facts_inject
     # level, not here.
     app.state.facts_store = facts_store
+    # v1.9 (ADR-0034): episodes store + recaller only present when the
+    # operator opts in (summarise or recall enabled). The chat route
+    # checks recall_cfg.enabled before reading.
+    app.state.episodes_store = episodes_store
+    app.state.episode_recaller = episode_recaller
     app.state.login_rate_limiter = LoginRateLimiter()
     # ADR-0032: webhook dispatcher is populated by the lifespan when
     # triggers.yaml has at least one armed webhook trigger. Default

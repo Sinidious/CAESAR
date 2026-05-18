@@ -67,6 +67,7 @@ def compose_system_prompt(
     *,
     proactive: bool = False,
     facts_block: str | None = None,
+    episodes_block: str | None = None,
 ) -> str:
     """Prepend the safety preamble to the operator's prompt.
 
@@ -78,6 +79,12 @@ def compose_system_prompt(
     brain reads "safety → proactive bias → known facts → operator
     persona". The operator prompt remains last so it can refine but
     not undo the safety + proactive + facts guidance.
+
+    When ``episodes_block`` is provided (v1.9, ADR-0034 §3), it slots
+    between the facts block and the operator prompt: facts are
+    durable identity, episodes are situational recall. The order is
+    deliberate — the operator's persona prompt should be the closest
+    thing to the user's turn so persona wins style conflicts.
     """
 
     parts = [BRAIN_SAFETY_PREAMBLE]
@@ -85,6 +92,8 @@ def compose_system_prompt(
         parts.append(PROACTIVE_PREAMBLE)
     if facts_block:
         parts.append(facts_block)
+    if episodes_block:
+        parts.append(episodes_block)
     if operator_prompt:
         parts.append(operator_prompt)
     return "\n".join(parts)

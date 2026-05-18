@@ -30,7 +30,8 @@ from caesar.legion.registry import WorkerRegistry
 from caesar.llm.gateway import ChatMessage, LLMGateway
 from caesar.log import get_logger
 from caesar.memory.facts import FactsStore
-from caesar.memory.templates import render_facts_block
+from caesar.memory.recall import EpisodeRecaller
+from caesar.memory.templates import render_episodes_block, render_facts_block
 from caesar.policy.engine import Policy
 from caesar.proactive.triggers import Trigger
 
@@ -55,6 +56,9 @@ class ProactiveRunner:
         facts_inject_enabled: bool = True,
         facts_max: int = 30,
         facts_max_chars: int = 2048,
+        episode_recaller: EpisodeRecaller | None = None,
+        episode_recall_enabled: bool = True,
+        episode_recall_max_chars: int = 2048,
     ) -> None:
         self._gateway = gateway
         self._ha = ha
@@ -68,6 +72,9 @@ class ProactiveRunner:
         self._facts_inject_enabled = facts_inject_enabled
         self._facts_max = facts_max
         self._facts_max_chars = facts_max_chars
+        self._episode_recaller = episode_recaller
+        self._episode_recall_enabled = episode_recall_enabled
+        self._episode_recall_max_chars = episode_recall_max_chars
 
     async def fire(self, trigger: Trigger) -> None:
         """Run ``trigger.prompt`` through the brain graph.
@@ -98,7 +105,26 @@ class ProactiveRunner:
                 max_facts=self._facts_max,
                 max_chars=self._facts_max_chars,
             )
-        system = compose_system_prompt(effective_prompt, proactive=True, facts_block=facts_block)
+        # v1.9 (ADR-0034 §3): the trigger prompt is what the scheduler
+        # is asking CAESAR about, so it's the natural recall query.
+        # Same recall + audit path as /v1/chat — surfaced episodes get
+        # a memory.episode.recalled row each.
+        episodes_block: str | None = None
+        if self._episode_recaller is not None and self._episode_recall_enabled:
+            recalled = await self._episode_recaller.recall(
+                trigger.prompt, decision_id=decision_id
+            )
+            if recalled:
+                episodes_block = render_episodes_block(
+                    [r.episode for r in recalled],
+                    max_chars=self._episode_recall_max_chars,
+                )
+        system = compose_system_prompt(
+            effective_prompt,
+            proactive=True,
+            facts_block=facts_block,
+            episodes_block=episodes_block,
+        )
         graph = build_brain_graph(
             gateway=self._gateway,
             ha=self._ha,

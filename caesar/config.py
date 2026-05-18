@@ -237,6 +237,31 @@ class EpisodesSummariseSettings(BaseModel):
     batch_size: int = Field(default=4, ge=1, le=64)
 
 
+class EpisodesRecallSettings(BaseModel):
+    """v1.9 episode auto-recall (ADR-0034 §3).
+
+    Controls the implicit "here's what's relevant" inject: every chat
+    turn (and every proactive run), the latest user message is embedded,
+    ranked against ``episode_summaries`` by
+    ``cosine x freshness x recall_weight``, and the top-K above the
+    similarity threshold land in the system prompt between the facts
+    block and the operator prompt.
+
+    Default-on (unlike the summariser): when ``episodes_summarise`` has
+    populated the table, recall is the user-visible payoff. The
+    similarity threshold guards against off-topic summaries the LLM
+    would otherwise have to ignore.
+    """
+
+    enabled: bool = True
+    top_k: int = Field(default=3, ge=1, le=20)
+    similarity_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
+    max_age_days: int = Field(default=90, ge=1, le=3650)
+    halflife_days: float = Field(default=30.0, gt=0.0)
+    recall_weight_scale: float = Field(default=0.25, ge=0.0)
+    max_chars: int = Field(default=2048, ge=0, le=32768)
+
+
 class MemorySettings(BaseModel):
     """Episodic-memory retention (ADR-0020) + facts extraction (ADR-0033).
 
@@ -258,6 +283,7 @@ class MemorySettings(BaseModel):
     facts_extract: FactsExtractSettings = Field(default_factory=FactsExtractSettings)
     facts_inject: FactsInjectSettings = Field(default_factory=FactsInjectSettings)
     episodes_summarise: EpisodesSummariseSettings = Field(default_factory=EpisodesSummariseSettings)
+    episodes_recall: EpisodesRecallSettings = Field(default_factory=EpisodesRecallSettings)
 
 
 class DashboardSettings(BaseModel):

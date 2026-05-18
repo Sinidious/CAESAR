@@ -72,6 +72,11 @@ class BrainState(TypedDict, total=False):
     # entry point (/v1/chat or ProactiveRunner.fire) so every iteration
     # of the tool-use loop sees the same facts.
     facts_block: str | None
+    # v1.9 (ADR-0034 §3): pre-rendered episode-recall block inserted
+    # between facts and the operator prompt. Same one-shot computation
+    # as ``facts_block`` so the brain reads consistent context across
+    # tool-call iterations of the same turn.
+    episodes_block: str | None
 
 
 CALL_SERVICE_TOOL = ToolDefinition(
@@ -406,6 +411,7 @@ def build_brain_graph(
                     system=compose_system_prompt(
                         state.get("system"),
                         facts_block=state.get("facts_block"),
+                        episodes_block=state.get("episodes_block"),
                     ),
                     model=state.get("model"),
                     tools=tools or None,
