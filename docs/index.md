@@ -26,6 +26,8 @@ Pre-alpha. Don't deploy this on anything you care about yet.
 - [Proactive CAESAR](PROACTIVE-CAESAR.md) — schedule the brain to
   start runs on its own and push notifications to your phone via
   ntfy.sh.
+- [Memory](MEMORY.md) — what CAESAR remembers about you between
+  chats: how facts get extracted, how to inspect and correct them.
 - [Picking a model](PICKING-A-MODEL.md) — Anthropic, OpenAI, or local
   Ollama, and how to mix-and-match per task.
 - [ADR index](adr/README.md) — every architecture decision so far.
