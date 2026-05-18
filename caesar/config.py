@@ -217,6 +217,26 @@ class FactsInjectSettings(BaseModel):
     max_chars: int = Field(default=2048, ge=0, le=32768)
 
 
+class EpisodesSummariseSettings(BaseModel):
+    """v1.9 per-chat episode summariser (ADR-0034 §2).
+
+    Twin of :class:`FactsExtractSettings`. Polls ``chat.completed``
+    rows since its cursor, asks an LLM for a 1-2 sentence summary
+    via the task-routed gateway (``task="memory_summarise"``), then
+    embeds the summary and writes it to ``episode_summaries``.
+
+    Defaults to off: per-chat LLM calls cost money. Pair with a
+    ``memory_summarise`` entry in ``LLMSettings.task_routing``
+    (ADR-0026) to route to a cheap local model. Smaller default
+    ``batch_size`` than the extractor because each row costs two
+    upstream calls (one LLM, one embedder).
+    """
+
+    enabled: bool = False
+    interval_seconds: float = 60.0
+    batch_size: int = Field(default=4, ge=1, le=64)
+
+
 class MemorySettings(BaseModel):
     """Episodic-memory retention (ADR-0020) + facts extraction (ADR-0033).
 
@@ -237,6 +257,7 @@ class MemorySettings(BaseModel):
     audit_max_string_chars: int = 16384
     facts_extract: FactsExtractSettings = Field(default_factory=FactsExtractSettings)
     facts_inject: FactsInjectSettings = Field(default_factory=FactsInjectSettings)
+    episodes_summarise: EpisodesSummariseSettings = Field(default_factory=EpisodesSummariseSettings)
 
 
 class DashboardSettings(BaseModel):
