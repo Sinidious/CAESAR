@@ -201,7 +201,12 @@ def _build_inprocess_worker(
             max_limit=settings.legion.recall_max_limit,
         )
     if name == "semantic_recall":
-        if embedder is None:
+        # The worker searches ``semantic_chunks``, which is populated by
+        # the SemanticIndexer — and that only runs when semantic.enabled.
+        # An embedder alone isn't sufficient: a v1.9-only setup
+        # (episodes_recall.enabled) builds an embedder but doesn't index
+        # the chunks table, so the worker would silently return empty.
+        if not settings.semantic.enabled or embedder is None:
             raise ValueError("semantic_recall worker requires CAESAR_SEMANTIC__ENABLED=true")
         return SemanticRecallWorker(
             bus,
