@@ -1,25 +1,35 @@
-"""Load and validate the YAML allow-list (ADR-0013).
+"""Load and validate the YAML allow-list (ADR-0013, SR-005 fu).
 
 The policy schema is intentionally small. A v1 rules file lists which
-HA services Praetor may invoke, optionally constraining the entity_id
-each service may target.
+HA services Praetor may invoke, optionally constraining the
+parameters each service may carry.
 
 Two YAML shapes are accepted under ``allowed_services``:
 
 1. **Bare string** — fully permissive. ``light.turn_on`` allows any
    parameters. Equivalent to ``{service: light.turn_on}``.
-2. **Object** — pins ``target.entity_id`` (SR-005). The call's
-   ``target.entity_id`` must be a subset of the rule's list. Calls
-   that target other entity IDs are denied. Calls with no
-   ``target.entity_id`` against a constrained rule do not match.
+2. **Object** — pins any combination of:
+
+   - ``target.entity_id`` — list of entity IDs the call may target
+   - ``target.device_id`` — list of HA device IDs (SR-005 fu)
+   - ``target.area_id`` — list of HA area IDs (SR-005 fu)
+   - ``target.label_id`` — list of HA label IDs (SR-005 fu)
+   - ``target.floor_id`` — list of HA floor IDs (SR-005 fu)
+   - ``data.<key>`` — list of exact-match values the call's ``data``
+     for that key must be drawn from (SR-005 fu)
+
+   Calls match a constrained rule iff **every** declared constraint
+   is satisfied. A constraint with no value in the call (for
+   instance, no ``data.brightness_pct``) fails any rule that pins
+   that key.
 
 Multiple entries for the same service are unioned (OR): if any
 matches the call, the call is allowed.
 
-Conditions, ``require_confirm`` verdicts, area/device/label
-constraints, and per-key ``data`` whitelists are deferred. Operators
-that need them today either fall back to bare-string entries (which
-remain permissive) or wait for the follow-up SR-NNN row.
+``require_confirm`` verdicts and regex/range ``data`` constraints
+are deferred — the ADR-0013 contract is allow-list-only and the
+``[…]`` shape is consistent across every field. Operators who need
+ranges can enumerate the discrete values they actually want.
 """
 
 from __future__ import annotations
@@ -41,13 +51,19 @@ class PolicyRulesError(RuntimeError):
 
 
 class TargetConstraint(BaseModel):
-    """Optional constraints on a service call's ``target`` block.
+    """Optional constraints on a service call's ``target`` block (SR-005 fu).
 
-    ``entity_id=None`` means "no constraint on entity_id". A non-None
-    value pins the call's ``target.entity_id`` to a subset of the list.
+    Each field is ``None`` by default ("no constraint on this key").
+    A non-None list pins the call's value for that key to a subset of
+    the rule's list. ``entity_id`` values must match ``domain.entity``;
+    the other id fields are opaque strings (HA generates them).
     """
 
     entity_id: list[str] | None = None
+    device_id: list[str] | None = None
+    area_id: list[str] | None = None
+    label_id: list[str] | None = None
+    floor_id: list[str] | None = None
 
     @field_validator("entity_id")
     @classmethod
@@ -61,12 +77,37 @@ class TargetConstraint(BaseModel):
             )
         return value
 
+    @field_validator("device_id", "area_id", "label_id", "floor_id")
+    @classmethod
+    def _validate_opaque_id_list(cls, value: list[str] | None) -> list[str] | None:
+        """HA opaque ids are arbitrary strings — we just require non-empty."""
+
+        if value is None:
+            return value
+        bad = [e for e in value if not isinstance(e, str) or not e.strip()]
+        if bad:
+            raise ValueError(f"id list contains empty / non-string entries: {bad!r}")
+        return value
+
+    @property
+    def is_unconstrained(self) -> bool:
+        """True iff no field on this constraint is set."""
+
+        return (
+            self.entity_id is None
+            and self.device_id is None
+            and self.area_id is None
+            and self.label_id is None
+            and self.floor_id is None
+        )
+
 
 class AllowedServiceRule(BaseModel):
     """One row of ``allowed_services`` after normalisation."""
 
     service: str
     target: TargetConstraint | None = None
+    data: dict[str, list[Any]] | None = None
 
     @field_validator("service")
     @classmethod
@@ -77,11 +118,32 @@ class AllowedServiceRule(BaseModel):
             )
         return value
 
+    @field_validator("data")
+    @classmethod
+    def _validate_data(cls, value: dict[str, list[Any]] | None) -> dict[str, list[Any]] | None:
+        """Every value must be a non-empty list — that's the shape the
+        matcher relies on. Empty lists are nonsense ("no value permitted")
+        and almost always a YAML typo."""
+
+        if value is None:
+            return value
+        bad_keys: list[str] = []
+        for k, v in value.items():
+            if not isinstance(v, list) or len(v) == 0:
+                bad_keys.append(k)
+        if bad_keys:
+            raise ValueError(
+                "data constraint values must be non-empty lists "
+                f"(got non-list / empty for: {bad_keys!r})"
+            )
+        return value
+
     @property
     def is_permissive(self) -> bool:
         """True if the rule places no parameter constraints on the call."""
 
-        return self.target is None or self.target.entity_id is None
+        target_unconstrained = self.target is None or self.target.is_unconstrained
+        return target_unconstrained and self.data is None
 
 
 class AllowedToolRule(BaseModel):

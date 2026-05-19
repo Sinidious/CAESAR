@@ -29,18 +29,22 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # SR-011: build wheel + sdist and attach Sigstore build-provenance
-  # attestations to the GitHub Release so operators can verify the
-  # artifacts came from this repo's CI:
+  # SR-011 + SR-011 fu: build wheel + sdist, attach Sigstore
+  # build-provenance attestations, upload to the GitHub Release and
+  # to PyPI via trusted publishers (no API token required).
+  # Operators can verify either source:
   #   gh attestation verify caesar-0.X.0-py3-none-any.whl \
   #       --repo Sinidious/CAESAR
+  # PyPI displays the same attestation on the project page once the
+  # trusted-publisher uploads land (PEP 740).
   build-and-attest:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
+    environment: pypi  # one-time setup on PyPI side authorises this env
     permissions:
       contents: write  # upload artifacts to the release
-      id-token: write  # OIDC token for Sigstore signing
+      id-token: write  # OIDC token for Sigstore signing + PyPI trusted publishers
       attestations: write  # record attestation in the repo's attestation list
     steps:
       - uses: actions/checkout@v6
@@ -69,6 +73,25 @@ jobs:
           gh release upload "${{ needs.release-please.outputs.tag_name }}" dist/* \
             --repo "${{ github.repository }}" \
             --clobber
+
+      # SR-011 fu: publish to PyPI via OIDC trusted publishing.
+      # Requires a one-time PyPI-side setup: register the `caesar`
+      # project, then add a trusted publisher pointing at
+      # owner=Sinidious / repo=CAESAR / workflow=release-please.yml /
+      # environment=pypi. Until that's configured this step will fail
+      # with a clear "publisher not configured" message — the
+      # GitHub Release upload above still succeeds, so existing
+      # operators using `gh release download` are unaffected.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # Default repository-url is PyPI; explicit for clarity.
+          repository-url: https://upload.pypi.org/legacy/
+          # The attestation generated above is in the repo's
+          # attestation store, not in dist/. pypa/gh-action-pypi-publish
+          # picks up the attest-build-provenance output via the
+          # `id-token: write` permission and uploads it alongside the
+          # wheel/sdist per PEP 740.
 
   # ADR-0029: build + push multi-arch container image to ghcr.io on
   # every release. Reuses the SR-011 Sigstore attestation flow so

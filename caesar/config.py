@@ -113,12 +113,21 @@ class ServerSettings(BaseModel):
     Defaults to loopback so a fresh install doesn't expose ``/v1/chat``,
     the dashboard, or ``/metrics`` to the LAN without the operator
     saying so. To expose Praetor on the network, set
-    ``CAESAR_SERVER__HOST=0.0.0.0`` (and front it with auth — see
-    SECURITY-REVIEW.md, gap SR-001).
+    ``CAESAR_SERVER__HOST=0.0.0.0`` and pair it with
+    ``CAESAR_SERVER__API_TOKEN`` (see SECURITY-REVIEW.md, gap SR-001).
+
+    When ``api_token`` is set, ``/v1/chat`` and ``/v1/devices/*``
+    require ``Authorization: Bearer <token>`` with constant-time
+    compare. ``/v1/hook/*`` keeps its own per-trigger bearer auth
+    (ADR-0032), and ``/dashboard/*`` / ``/metrics`` keep their
+    independent auth paths. Operators binding to non-loopback hosts
+    without a token get a startup warn log so the gap is impossible
+    to miss.
     """
 
     host: str = "127.0.0.1"
     port: int = 8000
+    api_token: SecretStr | None = None
 
 
 class HASettings(BaseModel):

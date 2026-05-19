@@ -118,6 +118,20 @@ Also install [`nats-server`](https://github.com/nats-io/nats-server)
 if you plan to use Legion workers. Single-host single-process
 operation works without it.
 
+### Verify the install (optional)
+
+CAESAR's PyPI releases carry the same Sigstore build-provenance
+attestation as the Docker images, uploaded via PyPI's trusted
+publishers. Download the wheel and verify with:
+
+```sh
+python -m pip download caesar --no-deps -d /tmp/caesar
+gh attestation verify /tmp/caesar/caesar-*.whl --repo Sinidious/CAESAR
+```
+
+PyPI's project page also surfaces the attestation badge (PEP 740);
+no extra tooling needed if you're just eyeballing it in a browser.
+
 ### 2. Generate a starter config
 
 ```sh

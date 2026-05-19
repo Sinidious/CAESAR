@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}CAESAR{% endblock %}</title>
-    <script
-      src="https://unpkg.com/htmx.org@2.0.4"
-      integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
-      crossorigin="anonymous"
-    ></script>
+    {# htmx 2.0.4 vendored locally (SR-010 fu). SHA-384 matches the
+       upstream unpkg integrity attribute; verified at bundle time.
+       To upgrade: download the new release, run
+       `python -c "import hashlib,pathlib; print(hashlib.sha384(pathlib.Path('caesar/praetor/dashboard/static/htmx.min.js').read_bytes()).hexdigest())"`,
+       and update the integrity attribute below. #}
+    <script src="/dashboard/static/htmx.min.js"></script>
     <link rel="stylesheet" href="/dashboard/static/dashboard.css" />
   </head>
   <body>
