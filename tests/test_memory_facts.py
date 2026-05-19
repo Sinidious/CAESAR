@@ -62,10 +62,18 @@ async def test_list_all_empty(store: FactsStore) -> None:
     assert await store.list_all() == []
 
 
-async def test_list_all_orders_by_last_confirmed_desc(store: FactsStore) -> None:
-    await store.upsert(key="dog.name", value="Beans")
-    await store.upsert(key="spouse.name", value="Alice")
+async def test_list_all_orders_by_importance(store: FactsStore) -> None:
+    """v1.9 (ADR-0034 §4): list_all is importance-ordered.
+
+    For two same-instant inserts with identical confidence, freshness
+    and edit_weight match — so we differentiate via confidence to
+    assert ordering deterministically.
+    """
+
+    await store.upsert(key="dog.name", value="Beans", confidence=0.4)
+    await store.upsert(key="spouse.name", value="Alice", confidence=0.9)
     rows = await store.list_all()
+    # Higher-confidence fact wins regardless of insertion order.
     assert [f.key for f in rows] == ["spouse.name", "dog.name"]
 
 

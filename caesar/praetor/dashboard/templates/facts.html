@@ -11,9 +11,13 @@
       looks wrong — your edits are audited as
       <code>memory.fact.user_edited</code> /
       <code>memory.fact.user_deleted</code>.
+      The <strong>Importance</strong> column shows the v1.9 ranking
+      score (ADR-0034 §4): <code>freshness × confidence × edit_weight</code>.
+      Higher rows are the first to enter every chat's system prompt
+      when the inject cap kicks in.
     </p>
 
-    {% if not facts %}
+    {% if not ranked_facts %}
       <p class="empty">
         Nothing yet. CAESAR adds facts here as you reveal them in
         chat. Make sure
@@ -29,25 +33,26 @@
             <th>Key</th>
             <th>Value</th>
             <th>Confidence</th>
+            <th>Importance</th>
             <th>Last seen</th>
             <th>Source</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {% for fact in facts %}
+          {% for rf in ranked_facts %}
             <tr>
-              <td><code>{{ fact.key }}</code></td>
+              <td><code>{{ rf.fact.key }}</code></td>
               <td>
                 <form
                   method="post"
-                  action="/dashboard/facts/{{ fact.id }}/edit"
+                  action="/dashboard/facts/{{ rf.fact.id }}/edit"
                   class="inline facts-edit-form"
                 >
                   <input
                     type="text"
                     name="value"
-                    value="{{ fact.value }}"
+                    value="{{ rf.fact.value }}"
                     required
                     maxlength="2048"
                   />
@@ -57,20 +62,24 @@
                     min="0"
                     max="1"
                     step="0.05"
-                    value="{{ '%.2f' % fact.confidence }}"
+                    value="{{ '%.2f' % rf.fact.confidence }}"
                   />
                   <button type="submit">save</button>
                 </form>
               </td>
-              <td class="confidence">{{ '%.2f' % fact.confidence }}</td>
+              <td class="confidence">{{ '%.2f' % rf.fact.confidence }}</td>
+              <td class="importance"
+                  title="freshness {{ '%.3f' % rf.freshness }} × confidence {{ '%.2f' % rf.fact.confidence }} × edit_weight {{ '%.2f' % rf.edit_weight }} ({{ rf.edit_count }} edits)">
+                {{ '%.3f' % rf.importance }}
+              </td>
               <td>
-                <time datetime="{{ fact.last_confirmed_at.isoformat() }}">
-                  {{ fact.last_confirmed_at.strftime('%Y-%m-%d %H:%M') }}
+                <time datetime="{{ rf.fact.last_confirmed_at.isoformat() }}">
+                  {{ rf.fact.last_confirmed_at.strftime('%Y-%m-%d %H:%M') }}
                 </time>
               </td>
               <td>
-                {% if fact.source_audit_id %}
-                  <a href="/dashboard?highlight={{ fact.source_audit_id }}">#{{ fact.source_audit_id }}</a>
+                {% if rf.fact.source_audit_id %}
+                  <a href="/dashboard?highlight={{ rf.fact.source_audit_id }}">#{{ rf.fact.source_audit_id }}</a>
                 {% else %}
                   <span class="hint">manual</span>
                 {% endif %}
@@ -78,7 +87,7 @@
               <td>
                 <form
                   method="post"
-                  action="/dashboard/facts/{{ fact.id }}/delete"
+                  action="/dashboard/facts/{{ rf.fact.id }}/delete"
                   class="inline facts-delete-form"
                   onsubmit="return confirm('Delete this fact?');"
                 >

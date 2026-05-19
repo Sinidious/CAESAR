@@ -237,6 +237,24 @@ class EpisodesSummariseSettings(BaseModel):
     batch_size: int = Field(default=4, ge=1, le=64)
 
 
+class FactsImportanceSettings(BaseModel):
+    """v1.9 fact importance ranking (ADR-0034 §4).
+
+    Importance is computed at retrieval time via
+    ``freshness * confidence * edit_weight`` where freshness decays
+    exponentially with age and edit_weight rewards operator interest
+    (one ``memory.fact.user_edited`` audit row per edit). No schema
+    change — the existing ``personal_facts`` table is unchanged.
+
+    The defaults are tuned so an operator's hand-correction stays
+    competitive against a fresh extraction for several weeks, and
+    a stale fact takes months to drop out of the inject window.
+    """
+
+    halflife_days: float = Field(default=60.0, gt=0.0)
+    edit_weight_scale: float = Field(default=0.5, ge=0.0)
+
+
 class EpisodesRecallSettings(BaseModel):
     """v1.9 episode auto-recall (ADR-0034 §3).
 
@@ -284,6 +302,9 @@ class MemorySettings(BaseModel):
     facts_inject: FactsInjectSettings = Field(default_factory=FactsInjectSettings)
     episodes_summarise: EpisodesSummariseSettings = Field(default_factory=EpisodesSummariseSettings)
     episodes_recall: EpisodesRecallSettings = Field(default_factory=EpisodesRecallSettings)
+    facts_importance: FactsImportanceSettings = Field(
+        default_factory=lambda: FactsImportanceSettings()
+    )
 
 
 class DashboardSettings(BaseModel):

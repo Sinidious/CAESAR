@@ -338,7 +338,12 @@ def create_app(
     # v1.8 (ADR-0033): facts store is cheap to construct (just an engine
     # wrapper); always attach it. The chat route + ProactiveRunner check
     # the inject toggle before reading.
-    facts_store = FactsStore(engine, audit)
+    facts_store = FactsStore(
+        engine,
+        audit,
+        halflife_days=settings.memory.facts_importance.halflife_days,
+        edit_weight_scale=settings.memory.facts_importance.edit_weight_scale,
+    )
     memory_extractor: MemoryExtractor | None = None
     if settings.memory.facts_extract.enabled:
         memory_extractor = MemoryExtractor(
