@@ -8,9 +8,10 @@ mistake on our own templates can't accidentally let a third-party
 page embed the dashboard or load arbitrary scripts.
 
 The CSP is intentionally permissive about ``style-src`` (templates
-use a few inline ``style="…"`` attributes) and ``script-src`` (htmx
-is loaded from unpkg with an integrity attribute today; tightened by
-the planned htmx-vendoring follow-up).
+use a few inline ``style="…"`` attributes). ``script-src`` is now
+strict ``'self'`` after the SR-010 follow-up vendored htmx into
+``/dashboard/static/htmx.min.js`` — no external CDN allowance,
+which removes the unpkg compromise / DNS-hijack / IP-leak surface.
 
 The middleware only fires on dashboard requests so the bare HTTP API
 (``/v1/*``) and ``/metrics`` aren't affected.
@@ -26,7 +27,7 @@ DASHBOARD_PREFIX = "/dashboard"
 
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://unpkg.com; "
+    "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "connect-src 'self'; "
