@@ -82,7 +82,7 @@ know?".
 | SR-006 | Low      | Dashboard cookie is signed by the same key it authenticates             | Closed | HMAC-derived signing key + optional separate `signing_key` (this branch) |
 | SR-007 | Low      | Dashboard session TTL is 30 days by default                             | Closed | Default cut to 7 days (this branch) |
 | SR-008 | Low      | Audit-log row size is unbounded                                         | Closed | Per-string clamp at write (this branch, default 16KB) |
-| SR-009 | Low      | NATS bus has no auth in single-node default                             | Open   |           |
+| SR-009 | Low      | NATS bus has no auth in single-node default                             | Closed (multi-host) / Accepted (single-host) | v1.2 NKEY auth ([ADR-0027](adr/0027-nats-auth-multihost-legion.md)) |
 | SR-010 | Low      | Dashboard responses lack `Content-Security-Policy` headers              | Closed | CSP + X-Frame-Options + nosniff middleware (this branch) |
 | SR-011 | Low      | Releases are unsigned (no Sigstore / cosign / SBOM attestation)         | Closed | `actions/attest-build-provenance` on every release (this branch) |
 | SR-012 | Low      | LLM `system_prompt` override has no operator-visible warning             | Closed | Warning banner on settings page + structured warn log (this branch) |
@@ -277,13 +277,44 @@ audit log is a decision record, not a transcript archive.
 
 ### SR-009 — NATS bus is unauth'd
 
-[ADR-0009](adr/0009-message-bus-nats.md) commits to single-node
-localhost NATS for v0.3+. No bus credentials are required in v1.0.
-An attacker on the host can publish or subscribe at will.
+**Status: Closed (multi-host) / Accepted (single-host).**
 
-Mitigation: when CAESAR ships multi-node Legion, the bus must
-require NATS auth. For v1.0 single-host the host security itself
-is the boundary; documented in SECURITY-MODEL.md "out of scope".
+[ADR-0009](adr/0009-message-bus-nats.md) committed to single-node
+localhost NATS for v0.3 → v1.1. v1.2
+([ADR-0027](adr/0027-nats-auth-multihost-legion.md)) added
+**NKEY-per-identity auth** via
+[`BusAuthSettings`](https://github.com/Sinidious/CAESAR/blob/main/caesar/config.py)
+so the Legion can span hosts with authenticated, scoped credentials.
+
+**Multi-host posture (Closed).** Operators who put workers on
+separate hosts enable bus auth via:
+
+```sh
+CAESAR_BUS__AUTH__ENABLED=true
+CAESAR_BUS__AUTH__NKEY_SEED_PATH=/etc/caesar/praetor.nkey
+```
+
+The Praetor → NATS handshake signs an ed25519 challenge; the seed
+never traverses the network. Each worker host gets its own NKEY,
+so a compromised worker host can't impersonate Praetor and vice
+versa. Step-by-step setup, including the
+`nats-server.conf` shape, lives in
+[RUN-A-WORKER.md](RUN-A-WORKER.md). The auth path is exercised by
+`tests/test_bus_auth.py` and the multi-host integration test in
+`tests/test_legion_multihost.py`.
+
+**Single-host posture (Accepted).** The default stays
+`enabled=false` because the host security itself is the boundary —
+an attacker who can publish to loopback NATS already has code
+execution on the box, which is out of scope per
+[SECURITY-MODEL.md](SECURITY-MODEL.md). Operators who want
+defence-in-depth on a single host can still set
+`CAESAR_BUS__AUTH__ENABLED=true` and run nats-server with auth on
+loopback; the same configuration works.
+
+Residual: a startup warn log when `bus.enabled=true` and the bus
+URL resolves to a non-loopback host without `auth.enabled=true`
+would be a nice nudge. Tracked separately if raised.
 
 ### SR-010 — No CSP on dashboard responses
 
