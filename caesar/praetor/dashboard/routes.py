@@ -33,6 +33,7 @@ from caesar.praetor.dashboard.auth import (
     token_matches,
 )
 from caesar.praetor.dashboard.rate_limit import LoginRateLimiter
+from caesar.praetor.dashboard.sessions import SessionStore
 from caesar.praetor.dashboard.views import load_agent_activity, load_intents
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -95,7 +96,14 @@ AuditDep = Annotated[AuditLogger, Depends(_audit_from)]
 CaesarSettingsDep = Annotated[CaesarSettings, Depends(_caesar_settings_from)]
 LoginRateLimiterDep = Annotated[LoginRateLimiter, Depends(_login_rate_limiter_from)]
 FactsStoreDep = Annotated[FactsStore, Depends(_facts_store_from)]
-SessionDep = Annotated[None, Depends(require_session)]
+SessionDep = Annotated[str, Depends(require_session)]
+
+
+def _session_store_from(request: Request) -> SessionStore:
+    return cast("SessionStore", request.app.state.session_store)
+
+
+SessionStoreDep = Annotated["SessionStore", Depends(_session_store_from)]
 
 
 def build_router() -> APIRouter:
@@ -114,6 +122,7 @@ def build_router() -> APIRouter:
         token: Annotated[str, Form()],
         settings: SettingsDep,
         limiter: LoginRateLimiterDep,
+        session_store: SessionStoreDep,
     ) -> HTMLResponse | RedirectResponse:
         client = _client_key(request)
         if not limiter.check(client):
@@ -134,7 +143,15 @@ def build_router() -> APIRouter:
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
         assert settings.token is not None
-        cookie = make_session_cookie(derive_signing_key(settings))
+        # SR-007 fu: a successful login creates a server-side session
+        # row and bakes its id into the cookie. The auth dependency
+        # looks the row up on every request and rejects if it's been
+        # revoked from /dashboard/sessions.
+        session = await session_store.create(
+            source_ip=_client_key(request),
+            user_agent=request.headers.get("User-Agent"),
+        )
+        cookie = make_session_cookie(derive_signing_key(settings), session.id)
         response = RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
         response.set_cookie(
             settings.cookie_name,
@@ -146,7 +163,21 @@ def build_router() -> APIRouter:
         return response
 
     @router.post("/logout")
-    async def post_logout(settings: SettingsDep) -> RedirectResponse:
+    async def post_logout(
+        request: Request,
+        settings: SettingsDep,
+        session_store: SessionStoreDep,
+    ) -> RedirectResponse:
+        # Revoke the row server-side so the cookie is dead even if it
+        # leaked somewhere (e.g. shared device) before the operator
+        # logged out.
+        raw = request.cookies.get(settings.cookie_name)
+        if raw is not None:
+            from caesar.praetor.dashboard.auth import read_session_cookie
+
+            session_id = read_session_cookie(derive_signing_key(settings), raw)
+            if session_id is not None:
+                await session_store.revoke(session_id, reason="logout")
         response = RedirectResponse(url="/dashboard/login", status_code=status.HTTP_303_SEE_OTHER)
         response.delete_cookie(settings.cookie_name)
         return response
@@ -328,6 +359,67 @@ def build_router() -> APIRouter:
             source_ip=_client_key(request),
         )
         return RedirectResponse(url="/dashboard/facts", status_code=status.HTTP_303_SEE_OTHER)
+
+    # --- SR-007 fu: dashboard sessions page + revoke endpoints ----------
+
+    @router.get("/sessions", response_class=HTMLResponse)
+    async def sessions_page(
+        request: Request,
+        session_id: SessionDep,
+        session_store: SessionStoreDep,
+    ) -> HTMLResponse:
+        """List every dashboard session (live + revoked) with revoke buttons."""
+
+        sessions = await session_store.list_active()
+        return templates.TemplateResponse(
+            request,
+            "sessions.html",
+            {
+                "sessions": sessions,
+                "current_session_id": session_id,
+            },
+        )
+
+    @router.post("/sessions/{target_session_id}/revoke", response_model=None)
+    async def sessions_revoke(
+        request: Request,
+        session_id: SessionDep,
+        session_store: SessionStoreDep,
+        target_session_id: str,
+    ) -> RedirectResponse:
+        """Revoke one session by id. If the operator revokes their own
+        session, the next request 401s naturally — the redirect lands
+        on the login page."""
+
+        await session_store.revoke(target_session_id, reason="operator")
+        logger.info(
+            "dashboard.session.revoked.operator",
+            session_id=target_session_id,
+            actor_session_id=session_id,
+            source_ip=_client_key(request),
+        )
+        return RedirectResponse(url="/dashboard/sessions", status_code=status.HTTP_303_SEE_OTHER)
+
+    @router.post("/sessions/revoke-all", response_model=None)
+    async def sessions_revoke_all(
+        request: Request,
+        session_id: SessionDep,
+        session_store: SessionStoreDep,
+    ) -> RedirectResponse:
+        """Revoke every session except the one making this request.
+
+        Operators reading "log out everywhere" should think of this as
+        "log every other device out and keep this browser logged in."
+        """
+
+        revoked = await session_store.revoke_all_except(session_id)
+        logger.info(
+            "dashboard.session.revoked.bulk",
+            count=revoked,
+            actor_session_id=session_id,
+            source_ip=_client_key(request),
+        )
+        return RedirectResponse(url="/dashboard/sessions", status_code=status.HTTP_303_SEE_OTHER)
 
     @router.get("/audit/stream")
     async def audit_stream(_: SessionDep, bus: BusDep) -> StreamingResponse:

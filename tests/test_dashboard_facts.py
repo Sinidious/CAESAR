@@ -21,14 +21,20 @@ from caesar.db.audit import AuditLogger
 from caesar.db.schema import audit_log, personal_facts
 from caesar.memory.facts import FactsStore
 from caesar.praetor.app import create_app
-from caesar.praetor.dashboard.auth import derive_signing_key, make_session_cookie
 
 DASHBOARD_TOKEN = "shared-token-for-facts-tests"
 
 
-def _signed_cookie() -> str:
-    settings = DashboardSettings(token=SecretStr(DASHBOARD_TOKEN))
-    return make_session_cookie(derive_signing_key(settings))
+async def _login(client: AsyncClient) -> None:
+    """POST the login form so the test client's cookie jar gets a
+    real per-session cookie (SR-007 fu)."""
+
+    r = await client.post(
+        "/dashboard/login",
+        data={"token": DASHBOARD_TOKEN},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, f"login failed: {r.status_code} {r.text}"
 
 
 def _settings(db_url: str) -> CaesarSettings:
@@ -84,7 +90,7 @@ async def test_facts_delete_requires_auth(dashboard_client: AsyncClient) -> None
 
 
 async def test_facts_page_renders_empty_state(dashboard_client: AsyncClient) -> None:
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.get("/dashboard/facts")
     assert r.status_code == 200
     assert "What CAESAR has remembered about you" in r.text
@@ -97,7 +103,7 @@ async def test_facts_page_renders_existing_facts(
     await store.upsert(key="dog.name", value="Beans")
     await store.upsert(key="spouse.name", value="Alice")
 
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.get("/dashboard/facts")
     assert r.status_code == 200
     assert "dog.name" in r.text
@@ -111,7 +117,7 @@ async def test_facts_page_includes_facts_nav_link(
 ) -> None:
     """The facts page is reachable from every authed dashboard page."""
 
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.get("/dashboard")
     assert r.status_code == 200
     assert "/dashboard/facts" in r.text
@@ -124,7 +130,7 @@ async def test_facts_edit_updates_value(
     dashboard_client: AsyncClient, engine: AsyncEngine, store: FactsStore
 ) -> None:
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/edit",
         data={"value": "Bowser", "confidence": "0.8"},
@@ -143,7 +149,7 @@ async def test_facts_edit_emits_user_edited_audit_row(
     dashboard_client: AsyncClient, engine: AsyncEngine, store: FactsStore
 ) -> None:
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/edit",
         data={"value": "Bowser"},
@@ -161,7 +167,7 @@ async def test_facts_edit_clamps_confidence_out_of_range(
     """Form-submitted confidence > 1.0 ⇒ stored as 1.0 (route clamps)."""
 
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/edit",
         data={"value": "Beans", "confidence": "5.0"},
@@ -176,7 +182,7 @@ async def test_facts_edit_rejects_empty_value(
     dashboard_client: AsyncClient, store: FactsStore
 ) -> None:
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/edit",
         data={"value": "   "},
@@ -186,7 +192,7 @@ async def test_facts_edit_rejects_empty_value(
 
 
 async def test_facts_edit_missing_id_404(dashboard_client: AsyncClient) -> None:
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.post(
         "/dashboard/facts/9999/edit",
         data={"value": "x"},
@@ -202,7 +208,7 @@ async def test_facts_delete_removes_row(
     dashboard_client: AsyncClient, engine: AsyncEngine, store: FactsStore
 ) -> None:
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/delete",
         follow_redirects=False,
@@ -218,7 +224,7 @@ async def test_facts_delete_emits_user_deleted_audit_row(
     dashboard_client: AsyncClient, engine: AsyncEngine, store: FactsStore
 ) -> None:
     fact = await store.upsert(key="dog.name", value="Beans")
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     await dashboard_client.post(
         f"/dashboard/facts/{fact.id}/delete",
         follow_redirects=False,
@@ -234,7 +240,7 @@ async def test_facts_delete_emits_user_deleted_audit_row(
 
 
 async def test_facts_delete_missing_id_404(dashboard_client: AsyncClient) -> None:
-    dashboard_client.cookies.set("caesar_dashboard", _signed_cookie())
+    await _login(dashboard_client)
     r = await dashboard_client.post(
         "/dashboard/facts/9999/delete",
         follow_redirects=False,

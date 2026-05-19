@@ -46,6 +46,7 @@ from caesar.metrics import register_app_collector, unregister_collector
 from caesar.policy.allowlist import AllowlistPolicy
 from caesar.policy.engine import DenyAllPolicy, Policy
 from caesar.policy.yaml_loader import load_rules
+from caesar.praetor.api_auth import api_token_middleware, warn_if_lan_bind_without_token
 from caesar.praetor.audit_bus import AuditEventBus
 from caesar.praetor.dashboard import build_router as build_dashboard_router
 from caesar.praetor.dashboard.rate_limit import LoginRateLimiter
@@ -493,6 +494,7 @@ def create_app(
             inprocess_workers=[w.worker_id for w in workers],
             retention_days=settings.memory.retention_days,
         )
+        warn_if_lan_bind_without_token(settings)
 
         try:
             yield
@@ -554,6 +556,11 @@ def create_app(
     app.state.episodes_store = episodes_store
     app.state.episode_recaller = episode_recaller
     app.state.login_rate_limiter = LoginRateLimiter()
+    # SR-007 fu: per-cookie session records. The auth dependency
+    # looks rows up on every request and rejects revoked ones.
+    from caesar.praetor.dashboard.sessions import SessionStore as _SessionStore
+
+    app.state.session_store = _SessionStore(engine, audit)
     # ADR-0032: webhook dispatcher is populated by the lifespan when
     # triggers.yaml has at least one armed webhook trigger. Default
     # None gives the /v1/hook/* route a stable 404 contract.
@@ -561,6 +568,7 @@ def create_app(
 
     app.middleware("http")(request_id_middleware)
     app.middleware("http")(dashboard_security_headers_middleware)
+    app.middleware("http")(api_token_middleware(settings))
     app.include_router(health.router)
     app.include_router(chat.router)
     app.include_router(devices.router)
