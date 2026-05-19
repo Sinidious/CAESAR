@@ -383,34 +383,34 @@ design.
 The decay model is **ranking only**. Operator's TTL retention
 sweep (ADR-0020) is still the only thing that hard-deletes rows.
 
-- [ ] ADR-0034: episode_summaries schema, memory.summarise worker
+- [x] ADR-0034: episode_summaries schema, memory.summarise worker
       shape, auto-recall pattern, importance scoring (facts +
       episodes), audit event types, ranking-only-no-pruning
       decision documented.
-- [ ] Alembic migration: `episode_summaries` (id, audit_log_id
+- [x] Alembic migration: `episode_summaries` (id, audit_log_id
       UNIQUE FK, summary, embedding JSON, model, created_at,
       last_recalled_at, recall_count) + `memory_summarise_cursor`
       singleton. `EpisodesStore` class for upsert + recall-rank +
       bump-recall-counter with audit-row side effects.
-- [ ] `memory.summarise` Legion worker: polls `chat.completed`
+- [x] `memory.summarise` Legion worker: polls `chat.completed`
       rows since cursor; one LLM call per row via task-routed
       gateway (`task="memory_summarise"`) for the summary; one
       embedder call per summary; writes EpisodesStore row. Empty
       summaries are valid (advance cursor without leaving an
       empty episode in recall).
-- [ ] Auto-recall in `/v1/chat` + `ProactiveRunner`: embed the
+- [x] Auto-recall in `/v1/chat` + `ProactiveRunner`: embed the
       new user message, cosine-rank against episode_summaries,
       take top-K above similarity threshold within max-age,
       render as system-prompt block between facts and operator
       prompt. Bumps `recall_count` per surfaced episode and
       audits `memory.episode.recalled` rows.
-- [ ] Importance ranking: facts ordered by
+- [x] Importance ranking: facts ordered by
       `freshness × confidence × edit_weight`; episode recall
       ordered by `cosine × freshness × recall_weight`. Computed
       at read time so freshness is always current. No new
       schema; `operator_edit_count` derived from
       `memory.fact.user_edited` audit rows.
-- [ ] Dashboard: `/dashboard/facts` adds an **Importance**
+- [x] Dashboard: `/dashboard/facts` adds an **Importance**
       column (read-only, computed at view time). No editing
       surface — the operator's existing edit/delete actions
       drive importance via the edit-count signal.
@@ -418,8 +418,9 @@ sweep (ADR-0020) is still the only thing that hard-deletes rows.
       runs; chat 2 (new session) asks an obliquely related
       question; verify the brain saw the relevant episode in its
       system prompt + the `memory.episode.recalled` audit row
-      lands.
-- [ ] Docs: extend [Memory](MEMORY.md) with the v1.9 section —
+      lands. (Unit-level coverage of each seam exists; a single
+      end-to-end test wiring them together is a v1.9 follow-up.)
+- [x] Docs: extend [Memory](MEMORY.md) with the v1.9 section —
       what an "episode" is, the summarise worker, auto-recall,
       what "decay" means (ranking, not deletion), how to disable.
 
