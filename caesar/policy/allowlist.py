@@ -33,12 +33,16 @@ from caesar.policy.yaml_loader import (
 )
 
 
-def _call_entity_ids(call: ServiceCall) -> list[str] | None:
-    """Normalise the call's ``target.entity_id`` to a list, or ``None``."""
+def _call_target_field(call: ServiceCall, key: str) -> list[str] | None:
+    """Normalise the call's ``target.<key>`` to a list, or ``None``.
+
+    HA accepts either a single string or a list for any target field;
+    we normalise to a list so the matcher has one shape to compare.
+    """
 
     if call.target is None:
         return None
-    raw = call.target.get("entity_id")
+    raw = call.target.get(key)
     if raw is None:
         return None
     if isinstance(raw, str):
@@ -46,6 +50,81 @@ def _call_entity_ids(call: ServiceCall) -> list[str] | None:
     if isinstance(raw, list):
         return [e for e in raw if isinstance(e, str)]
     return None
+
+
+# Public name preserved for callers; same shape as the generalised helper.
+def _call_entity_ids(call: ServiceCall) -> list[str] | None:
+    return _call_target_field(call, "entity_id")
+
+
+_TARGET_FIELDS: tuple[str, ...] = (
+    "entity_id",
+    "device_id",
+    "area_id",
+    "label_id",
+    "floor_id",
+)
+
+
+def _summarise_call_params(call: ServiceCall) -> str:
+    """Render the call's target + data shape into a short denial reason.
+
+    Operators reading the audit log see what they actually called with —
+    "target.entity_id ['light.bedroom']" — rather than a generic
+    "call parameters didn't match" miss.
+    """
+
+    parts: list[str] = []
+    if call.target is not None:
+        for field in _TARGET_FIELDS:
+            values = _call_target_field(call, field)
+            if values is not None:
+                parts.append(f"target.{field}={values!r}")
+    if call.data:
+        parts.append(f"data={call.data!r}")
+    return ", ".join(parts) if parts else "no parameters"
+
+
+def _service_rule_match(rule: AllowedServiceRule, call: ServiceCall) -> str | None:
+    """Return a human-readable reason string when ``call`` satisfies every
+    constraint declared on ``rule``; ``None`` if any constraint fails.
+
+    The returned reason is consumed by the policy decision to
+    explain *why* a rule fired — operators see "matches entity_id +
+    data.brightness_pct" rather than a generic "allowed".
+    """
+
+    matched_parts: list[str] = []
+
+    if rule.target is not None:
+        for field in _TARGET_FIELDS:
+            permitted = getattr(rule.target, field)
+            if permitted is None:
+                continue
+            call_values = _call_target_field(call, field)
+            if call_values is None:
+                return None  # rule pins this field but call didn't carry it
+            permitted_set = set(permitted)
+            if not all(v in permitted_set for v in call_values):
+                return None
+            matched_parts.append(f"target.{field} {call_values!r}")
+
+    if rule.data is not None:
+        call_data: dict[str, Any] = call.data or {}
+        for key, permitted_values in rule.data.items():
+            if key not in call_data:
+                return None  # rule pins this data key but call didn't carry it
+            if call_data[key] not in permitted_values:
+                return None
+            matched_parts.append(f"data.{key} {call_data[key]!r}")
+
+    if not matched_parts:
+        # No constraints fired — caller's ``is_permissive`` check should
+        # have handled this. Defensive return so the matcher contract
+        # stays "None == reject, str == accept with this explanation".
+        return "no constraints"
+
+    return ", ".join(matched_parts) + " matches the rule"
 
 
 def _domain_allowlist_matches(rule_input: dict[str, Any], call_input: dict[str, Any]) -> bool:
@@ -110,7 +189,7 @@ class AllowlistPolicy:
             return self._evaluate_service(call)
         return self._evaluate_tool(call)
 
-    # -- ServiceCall path (existing HA semantics) ---------------------------
+    # -- ServiceCall path (existing HA semantics + SR-005 fu) -------------
 
     def _evaluate_service(self, call: ServiceCall) -> PolicyDecision:
         identifier = f"{call.domain}.{call.service}"
@@ -125,7 +204,6 @@ class AllowlistPolicy:
                 rule=None,
             )
 
-        call_entities = _call_entity_ids(call)
         constrained_rules: list[AllowedServiceRule] = []
         for rule in candidates:
             if rule.is_permissive:
@@ -136,7 +214,17 @@ class AllowlistPolicy:
                 )
             constrained_rules.append(rule)
 
-        if call_entities is None:
+        # Backwards-compat reason: when every constrained rule pins
+        # ``entity_id`` (the v1.x shape) and the call didn't carry one,
+        # surface the original "requires target.entity_id" reason so
+        # existing operators see the same diagnostic.
+        if _call_target_field(call, "entity_id") is None and all(
+            r.target is not None
+            and r.target.entity_id is not None
+            and r.data is None
+            and all(getattr(r.target, f) is None for f in _TARGET_FIELDS if f != "entity_id")
+            for r in constrained_rules
+        ):
             return PolicyDecision(
                 allowed=False,
                 reason=(f"{identifier} requires target.entity_id; call did not provide one."),
@@ -144,22 +232,22 @@ class AllowlistPolicy:
             )
 
         for rule in constrained_rules:
-            assert rule.target is not None and rule.target.entity_id is not None
-            permitted = set(rule.target.entity_id)
-            if all(e in permitted for e in call_entities):
-                return PolicyDecision(
-                    allowed=True,
-                    reason=(
-                        f"{identifier} is on the allow-list and target.entity_id "
-                        f"{call_entities!r} matches the rule's permitted set."
-                    ),
-                    rule=identifier,
-                )
+            match_reason = _service_rule_match(rule, call)
+            if match_reason is None:
+                continue  # rule rejected this call; try the next one
+            return PolicyDecision(
+                allowed=True,
+                reason=f"{identifier} is on the allow-list and {match_reason}.",
+                rule=identifier,
+            )
 
+        # Denial: include enough of the call's actual parameters that
+        # an operator reading the audit log knows *what* didn't match.
+        details = _summarise_call_params(call)
         return PolicyDecision(
             allowed=False,
             reason=(
-                f"{identifier} denied: target.entity_id {call_entities!r} is not "
+                f"{identifier} denied: call parameters ({details}) are not "
                 "covered by any allow-list rule for this service."
             ),
             rule=None,
