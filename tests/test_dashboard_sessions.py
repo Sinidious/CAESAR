@@ -135,9 +135,7 @@ async def test_list_active_orders_by_last_seen_desc(
 # --- SessionStore: revoke ---------------------------------------------
 
 
-async def test_revoke_flips_revoked_at_and_audits(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_revoke_flips_revoked_at_and_audits(engine: AsyncEngine, store: SessionStore) -> None:
     session = await store.create(source_ip="1.1.1.1", user_agent="A")
     assert await store.revoke(session.id, reason="operator") is True
     refreshed = await store.get(session.id)
@@ -169,9 +167,7 @@ async def test_revoke_is_idempotent_no_double_audit(
     async with engine.connect() as conn:
         rows = (
             await conn.execute(
-                select(audit_log).where(
-                    audit_log.c.event_type == "dashboard.session.revoked"
-                )
+                select(audit_log).where(audit_log.c.event_type == "dashboard.session.revoked")
             )
         ).all()
     assert len(rows) == 1
@@ -181,9 +177,7 @@ async def test_revoke_returns_false_for_unknown(store: SessionStore) -> None:
     assert await store.revoke("unknown-uuid") is False
 
 
-async def test_revoke_all_except_keeps_one(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_revoke_all_except_keeps_one(engine: AsyncEngine, store: SessionStore) -> None:
     keep = await store.create(source_ip="1.1.1.1", user_agent="A")
     a = await store.create(source_ip="2.2.2.2", user_agent="B")
     b = await store.create(source_ip="3.3.3.3", user_agent="C")
@@ -202,9 +196,7 @@ async def test_revoke_all_except_keeps_one(
 # --- SessionStore: touch ----------------------------------------------
 
 
-async def test_touch_no_ops_when_recent(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_touch_no_ops_when_recent(engine: AsyncEngine, store: SessionStore) -> None:
     session = await store.create(source_ip="1.1.1.1", user_agent="A")
     original = session.last_seen_at
     await store.touch(session.id)
@@ -234,9 +226,7 @@ async def test_touch_bumps_when_outside_coalesce_window(
     assert refreshed.last_seen_at > session.last_seen_at - timedelta(seconds=1)
 
 
-async def test_touch_skips_revoked_sessions(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_touch_skips_revoked_sessions(engine: AsyncEngine, store: SessionStore) -> None:
     session = await store.create(source_ip="1.1.1.1", user_agent="A")
     await store.revoke(session.id)
     async with engine.begin() as conn:
@@ -256,9 +246,7 @@ async def test_touch_skips_revoked_sessions(
 # --- SessionStore: retention ------------------------------------------
 
 
-async def test_delete_revoked_older_than_prunes(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_delete_revoked_older_than_prunes(engine: AsyncEngine, store: SessionStore) -> None:
     fresh = await store.create(source_ip="1.1.1.1", user_agent="A")
     old = await store.create(source_ip="2.2.2.2", user_agent="B")
     await store.revoke(old.id)
@@ -276,18 +264,14 @@ async def test_delete_revoked_older_than_prunes(
     assert await store.get(fresh.id) is not None
 
 
-async def test_delete_revoked_zero_days_is_noop(
-    engine: AsyncEngine, store: SessionStore
-) -> None:
+async def test_delete_revoked_zero_days_is_noop(engine: AsyncEngine, store: SessionStore) -> None:
     assert await store.delete_revoked_older_than(days=0) == 0
 
 
 # --- End-to-end via the dashboard router -------------------------------
 
 
-async def test_login_creates_session_row(
-    client: AsyncClient, engine: AsyncEngine
-) -> None:
+async def test_login_creates_session_row(client: AsyncClient, engine: AsyncEngine) -> None:
     await _login(client)
     async with engine.connect() as conn:
         rows = (await conn.execute(select(dashboard_sessions))).all()
@@ -295,9 +279,7 @@ async def test_login_creates_session_row(
     assert rows[0].revoked_at is None
 
 
-async def test_logout_revokes_the_session_row(
-    client: AsyncClient, engine: AsyncEngine
-) -> None:
+async def test_logout_revokes_the_session_row(client: AsyncClient, engine: AsyncEngine) -> None:
     await _login(client)
     r = await client.post("/dashboard/logout", follow_redirects=False)
     assert r.status_code == 303
