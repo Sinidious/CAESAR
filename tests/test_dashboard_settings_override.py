@@ -31,7 +31,6 @@ from caesar.config import (
     LogSettings,
 )
 from caesar.praetor.app import create_app
-from caesar.praetor.dashboard.auth import derive_signing_key, make_session_cookie
 
 DASHBOARD_TOKEN = "the-token"
 
@@ -58,11 +57,14 @@ async def client(app) -> AsyncIterator[AsyncClient]:
         app.router.lifespan_context(app),
     ):
         client = ac
-        sample_settings = DashboardSettings(token=SecretStr(DASHBOARD_TOKEN))
-        client.cookies.set(
-            "caesar_dashboard",
-            make_session_cookie(derive_signing_key(sample_settings)),
+        # SR-007 fu: log in via the production POST so a real session
+        # row lands in dashboard_sessions and the cookie carries its id.
+        login = await client.post(
+            "/dashboard/login",
+            data={"token": DASHBOARD_TOKEN},
+            follow_redirects=False,
         )
+        assert login.status_code == 303
         yield client
 
 
