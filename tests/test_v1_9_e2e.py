@@ -88,9 +88,7 @@ async def _recalled_count(engine: AsyncEngine) -> int:
     async with engine.connect() as conn:
         rows = (
             await conn.execute(
-                select(audit_log).where(
-                    audit_log.c.event_type == "memory.episode.recalled"
-                )
+                select(audit_log).where(audit_log.c.event_type == "memory.episode.recalled")
             )
         ).all()
     return len(rows)
@@ -133,7 +131,7 @@ async def test_chat_to_summariser_to_recall_to_chat_wires_together(
 
     summariser = MemorySummariser(
         engine,
-        fake_gateway,  # type: ignore[arg-type]
+        fake_gateway,
         StubEmbedder(),
         EpisodesStore(engine, app.state.audit),
         app.state.audit,
@@ -150,11 +148,7 @@ async def test_chat_to_summariser_to_recall_to_chat_wires_together(
     initial_recalled = await _recalled_count(engine)
     r = await v1_9_client.post(
         "/v1/chat",
-        json={
-            "messages": [
-                {"role": "user", "content": "What were we doing about heating again?"}
-            ]
-        },
+        json={"messages": [{"role": "user", "content": "What were we doing about heating again?"}]},
     )
     assert r.status_code == 200
 
@@ -225,11 +219,7 @@ async def test_v1_9_disabled_recall_does_not_inject_block(
 
         r = await ac.post(
             "/v1/chat",
-            json={
-                "messages": [
-                    {"role": "user", "content": "What were we doing about heating?"}
-                ]
-            },
+            json={"messages": [{"role": "user", "content": "What were we doing about heating?"}]},
         )
         assert r.status_code == 200
         last_call = fake_gateway.calls[-1]
