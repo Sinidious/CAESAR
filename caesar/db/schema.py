@@ -139,3 +139,25 @@ Singleton row (``id=1``). Tracks the highest ``audit_log.id`` the
 summariser has already processed. Same shape as
 ``memory_extract_cursor``; v1.8 and v1.9 advance independently.
 """
+
+
+dashboard_sessions = Table(
+    "dashboard_sessions",
+    metadata,
+    C("id", String(36), primary_key=True),
+    C("created_at", DateTime(timezone=True), nullable=False),
+    C("last_seen_at", DateTime(timezone=True), nullable=False),
+    C("source_ip", String(64), nullable=True),
+    C("user_agent_hash", String(64), nullable=True),
+    C("revoked_at", DateTime(timezone=True), nullable=True, index=True),
+    C("revoked_reason", String(64), nullable=True),
+)
+"""Per-cookie session records (SR-007 follow-up).
+
+The dashboard cookie carries a UUID that points at one row here; the
+auth dependency looks up the row on every request and rejects if
+``revoked_at`` is non-null. Operators can revoke individual rows
+("log this kitchen tablet out") or every row at once ("log out
+everywhere") via ``/dashboard/sessions``. Closes the residual on
+SR-007.
+"""

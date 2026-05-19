@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}CAESAR — sessions{% endblock %}
+{% block content %}
+  <section class="sessions">
+    <h2>Active dashboard sessions</h2>
+    <p class="hint">
+      Every browser that's logged in to this CAESAR has a session
+      row here (SR-007 fu). Revoking a row immediately 401s any
+      cookie that references it — the dashboard side of "log out
+      everywhere." Revoking your own session logs you out of this
+      tab.
+    </p>
+
+    {% if not sessions %}
+      <p class="empty">No sessions yet. Log in from a browser to create one.</p>
+    {% else %}
+      <form method="post" action="/dashboard/sessions/revoke-all" class="inline"
+            onsubmit="return confirm('Revoke every other session?');">
+        <button type="submit" class="danger">revoke all others</button>
+      </form>
+
+      <table class="sessions-table">
+        <thead>
+          <tr>
+            <th>Session</th>
+            <th>Created</th>
+            <th>Last seen</th>
+            <th>Source IP</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sessions %}
+            <tr {% if s.id == current_session_id %}class="self"{% endif %}>
+              <td>
+                <code>{{ s.id[:8] }}…</code>
+                {% if s.id == current_session_id %}
+                  <span class="hint">(this browser)</span>
+                {% endif %}
+              </td>
+              <td>
+                <time datetime="{{ s.created_at.isoformat() }}">
+                  {{ s.created_at.strftime('%Y-%m-%d %H:%M') }}
+                </time>
+              </td>
+              <td>
+                <time datetime="{{ s.last_seen_at.isoformat() }}">
+                  {{ s.last_seen_at.strftime('%Y-%m-%d %H:%M') }}
+                </time>
+              </td>
+              <td>{{ s.source_ip or '—' }}</td>
+              <td>
+                {% if s.revoked_at %}
+                  <span class="revoked">
+                    revoked
+                    {% if s.revoked_reason %}
+                      ({{ s.revoked_reason }})
+                    {% endif %}
+                  </span>
+                {% else %}
+                  <span class="active">active</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if not s.revoked_at %}
+                  <form method="post"
+                        action="/dashboard/sessions/{{ s.id }}/revoke"
+                        class="inline"
+                        onsubmit="return confirm('Revoke this session?');">
+                    <button type="submit" class="danger">revoke</button>
+                  </form>
+                {% else %}
+                  <span class="hint">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </section>
+{% endblock %}
