@@ -278,9 +278,11 @@ def build_router() -> APIRouter:
         encoding.
         """
 
-        facts = await store.list_all()
+        ranked_facts = await store.list_ranked()
         return templates.TemplateResponse(
-            request, "facts.html", {"facts": facts, "saved_key": None}
+            request,
+            "facts.html",
+            {"ranked_facts": ranked_facts, "saved_key": None},
         )
 
     @router.post("/facts/{fact_id}/edit", response_model=None)

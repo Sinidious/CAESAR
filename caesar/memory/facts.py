@@ -22,6 +22,7 @@ operator overrides and machine extraction share one path.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -29,7 +30,7 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from caesar.db.audit import AuditLogger
-from caesar.db.schema import personal_facts
+from caesar.db.schema import audit_log, personal_facts
 from caesar.log import get_logger
 
 logger = get_logger("caesar.memory.facts")
@@ -48,6 +49,72 @@ class Fact:
     source_audit_id: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class RankedFact:
+    """A :class:`Fact` plus the importance score that ordered it.
+
+    Importance is computed at retrieval time (ADR-0034 §4); no column
+    is added to ``personal_facts``. The score breakdown is exposed so
+    the dashboard can show *why* a fact ranks where it does.
+    """
+
+    fact: Fact
+    importance: float
+    freshness: float
+    edit_weight: float
+    edit_count: int
+
+
+# Defaults match :class:`caesar.config.FactsImportanceSettings` so
+# call sites without a settings instance (tests, ad-hoc scripts) get
+# the same shape as production.
+DEFAULT_FACTS_HALFLIFE_DAYS = 60.0
+DEFAULT_FACTS_EDIT_WEIGHT_SCALE = 0.5
+
+
+def compute_fact_importance(
+    fact: Fact,
+    *,
+    edit_count: int,
+    now: datetime,
+    halflife_days: float = DEFAULT_FACTS_HALFLIFE_DAYS,
+    edit_weight_scale: float = DEFAULT_FACTS_EDIT_WEIGHT_SCALE,
+) -> RankedFact:
+    """Score one fact for retrieval-time ranking (ADR-0034 §4).
+
+    ``importance = freshness * confidence * edit_weight`` where:
+
+    - ``freshness = exp(-age_days / halflife_days)`` decays smoothly
+      so a 3-month-old fact at the default 60d halflife sits at
+      ``exp(-1.5) ~ 0.22``.
+    - ``edit_weight = 1.0 + edit_weight_scale * edit_count`` rewards
+      operator interest — every dashboard correction adds linear
+      weight. Operator edits are *the* strongest signal that a fact
+      matters; the multiplier surfaces it in ranking.
+
+    Pure function: deterministic given inputs, no I/O.
+    """
+
+    # SQLite via aiosqlite occasionally returns naive datetimes even
+    # when the column is tz-aware; coerce so subtraction with the
+    # aware ``now`` doesn't blow up under those conditions.
+    last_confirmed = fact.last_confirmed_at
+    if last_confirmed.tzinfo is None:
+        last_confirmed = last_confirmed.replace(tzinfo=UTC)
+    age_seconds = max((now - last_confirmed).total_seconds(), 0.0)
+    age_days = age_seconds / 86400.0
+    freshness = math.exp(-age_days / halflife_days)
+    edit_weight = 1.0 + edit_weight_scale * max(edit_count, 0)
+    importance = freshness * fact.confidence * edit_weight
+    return RankedFact(
+        fact=fact,
+        importance=importance,
+        freshness=freshness,
+        edit_weight=edit_weight,
+        edit_count=edit_count,
+    )
+
+
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -59,9 +126,14 @@ class FactsStore:
         self,
         engine: AsyncEngine,
         audit: AuditLogger,
+        *,
+        halflife_days: float = DEFAULT_FACTS_HALFLIFE_DAYS,
+        edit_weight_scale: float = DEFAULT_FACTS_EDIT_WEIGHT_SCALE,
     ) -> None:
         self._engine = engine
         self._audit = audit
+        self._halflife_days = halflife_days
+        self._edit_weight_scale = edit_weight_scale
 
     # --- reads ----------------------------------------------------------
 
@@ -94,17 +166,62 @@ class FactsStore:
         return _row_to_fact(row)
 
     async def list_all(self) -> list[Fact]:
-        """Return every fact, ordered by ``last_confirmed_at`` DESC.
+        """Return every fact, ordered by **importance** (ADR-0034 §4).
 
-        Retrieval auto-inject (ADR-0033 §3) consumes the head of this
-        list — fresher facts win when the size cap is hit.
+        Importance = ``freshness * confidence * edit_weight``. Retrieval
+        auto-inject (ADR-0033 §3) consumes the head of this list — the
+        cap now drops the *least-important* facts first, instead of
+        the oldest-confirmed ones.
+
+        See :meth:`list_ranked` when the caller (dashboard) needs to
+        display the score itself, not just the order.
+        """
+
+        ranked = await self.list_ranked()
+        return [r.fact for r in ranked]
+
+    async def list_ranked(self) -> list[RankedFact]:
+        """Return every fact decorated with its importance score.
+
+        Computes ``edit_count`` per key via a single scan of
+        ``audit_log`` for ``memory.fact.user_edited`` rows. The
+        operator's edit history is bounded by hand (typical: <100
+        edits lifetime per ADR-0034 §4), so an in-memory count is
+        cheaper than a stored counter we'd have to keep in sync.
         """
 
         async with self._engine.connect() as conn:
-            rows = await conn.execute(
-                select(personal_facts).order_by(personal_facts.c.last_confirmed_at.desc()),
+            rows = await conn.execute(select(personal_facts))
+            facts = [_row_to_fact(r) for r in rows]
+            edit_rows = await conn.execute(
+                select(audit_log.c.payload).where(
+                    audit_log.c.event_type == "memory.fact.user_edited"
+                )
             )
-            return [_row_to_fact(r) for r in rows]
+            edit_payloads = [r.payload for r in edit_rows]
+
+        edit_counts: dict[str, int] = {}
+        for payload in edit_payloads:
+            if not isinstance(payload, dict):
+                continue
+            key = payload.get("key")
+            if not isinstance(key, str):
+                continue
+            edit_counts[key] = edit_counts.get(key, 0) + 1
+
+        now = _now_utc()
+        ranked = [
+            compute_fact_importance(
+                fact,
+                edit_count=edit_counts.get(fact.key, 0),
+                now=now,
+                halflife_days=self._halflife_days,
+                edit_weight_scale=self._edit_weight_scale,
+            )
+            for fact in facts
+        ]
+        ranked.sort(key=lambda r: r.importance, reverse=True)
+        return ranked
 
     # --- writes ---------------------------------------------------------
 
