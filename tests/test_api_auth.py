@@ -240,9 +240,7 @@ def test_warn_fires_on_lan_bind_without_token(
     assert "SR-001" in out
 
 
-def test_warn_silent_on_ipv6_loopback(
-    db_url: str, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_warn_silent_on_ipv6_loopback(db_url: str, capsys: pytest.CaptureFixture[str]) -> None:
     settings = _settings_with_token(db_url, token=None, host="::1")
     warn_if_lan_bind_without_token(settings)
     assert "lan_bind_without_api_token" not in capsys.readouterr().out
