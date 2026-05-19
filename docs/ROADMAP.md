@@ -424,8 +424,69 @@ sweep (ADR-0020) is still the only thing that hard-deletes rows.
       what an "episode" is, the summarise worker, auto-recall,
       what "decay" means (ranking, not deletion), how to disable.
 
+## v2.0 — Legion plugin loader
+
+**Question:** Can a contributor add a CAESAR worker without forking
+the repo?
+
+Every Legion worker in v1.x lives inside the `caesar.legion.*`
+package and is registered by name in `_build_inprocess_worker`. To
+add one, you fork. v2.0 closes that gap: workers are
+**third-party Python packages** that an operator `pip install`s, and
+Praetor auto-loads them through Python entry points.
+
+The contract is the same `Worker` base class that already ships
+in-tree. A plugin declares an entry point in `caesar.plugins`, points
+at a `PluginFactory` callable, and gets a `PluginContext` with the
+bus, audit log, settings, and (when the plugin opts in) the LLM
+gateway. Plugin settings flow through the existing
+`CAESAR_PLUGINS__<worker_id>__*` env-var namespace.
+
+Plugins run **same-process** with Praetor. Trust posture matches
+the rest of v1.x — installing a plugin is the same trust act as
+adding a Python dependency, and the operator owns the choice. The
+Policy Engine still gates every capability; plugin-declared
+capabilities use the same allow-list path as in-tree ones.
+
+[ADR-0035](adr/0035-legion-plugin-loader.md) covers the full
+design, including the rejected alternatives (subprocess isolation,
+container-per-plugin, file-drop-in plugins, auto-managed venvs).
+
+- [x] ADR-0035: entry-point group, plugin contract, manifest fields,
+      config namespacing, lifecycle integration, capability
+      ownership, security posture, rejected alternatives.
+- [ ] Plugin entry-point discovery + manifest validation: scan
+      `importlib.metadata.entry_points(group="caesar.plugins")` at
+      startup, validate `requires_caesar` semver constraint, refuse
+      plugins that collide on `worker_id` or `capabilities` (logged
+      + audited as `plugin.load.rejected`, no startup abort).
+- [ ] Plugin config injection: `PluginContext` carries the
+      validated Pydantic settings model the plugin exposes,
+      populated from `CAESAR_PLUGINS__<worker_id>__*`. Plugin never
+      reads `os.environ` directly.
+- [ ] Policy engine integration: plugin capabilities flow through
+      the same `allowed_services` (or generalised ToolCall) path
+      as in-tree workers. The Policy Engine cannot tell plugins
+      from in-tree workers.
+- [ ] `caesar-plugin-example`: a separate repo + PyPI package
+      demonstrating the full contract (entry point, manifest,
+      settings model, capability, audit events). Lands as the
+      canonical "what does a plugin look like" reference.
+- [ ] End-to-end test: register a synthetic plugin via
+      `importlib.metadata.entry_points` monkeypatch, exercise the
+      lifespan path, assert the plugin's capability shows up in the
+      registry and gates through the policy engine.
+- [ ] Docs: new "Build a CAESAR plugin" page next to
+      [ADD-YOUR-OWN-TOOL.md](ADD-YOUR-OWN-TOOL.md). The existing
+      page covers in-tree workers; the new one covers out-of-tree
+      plugins. Link both ways.
+
 ## Out of scope (for now)
 
 - Mobile native apps (the dashboard will be installable PWA first).
 - Multi-tenant operation. CAESAR is for one household.
 - Cloud-hosted CAESAR. Self-hosted only by design.
+- Subprocess- or container-isolated plugins. v2.0 plugins are
+  same-process; the trust posture is "you `pip install`ed it"
+  (ADR-0035). Sandboxed plugins are a v3.x conversation if the
+  threat model ever justifies the operational cost.
