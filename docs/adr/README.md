@@ -60,3 +60,4 @@ Small fixes, refactors, tests, and doc-only changes do not need an ADR.
 | 0032 | [Webhook triggers: third Trigger source variant](0032-webhook-triggers.md) | Accepted |
 | 0033 | [Personal facts: making CAESAR remember what you told it](0033-personal-facts.md) | Accepted |
 | 0034 | [Episodes and decay: making semantic recall actually useful](0034-episodes-and-decay.md) | Accepted |
+| 0035 | [Legion plugin loader: out-of-tree workers via entry points](0035-legion-plugin-loader.md) | Accepted |
