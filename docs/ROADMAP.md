@@ -414,12 +414,11 @@ sweep (ADR-0020) is still the only thing that hard-deletes rows.
       column (read-only, computed at view time). No editing
       surface — the operator's existing edit/delete actions
       drive importance via the edit-count signal.
-- [ ] End-to-end test: chat 1 talks about topic X; summariser
+- [x] End-to-end test: chat 1 talks about topic X; summariser
       runs; chat 2 (new session) asks an obliquely related
       question; verify the brain saw the relevant episode in its
       system prompt + the `memory.episode.recalled` audit row
-      lands. (Unit-level coverage of each seam exists; a single
-      end-to-end test wiring them together is a v1.9 follow-up.)
+      lands.
 - [x] Docs: extend [Memory](MEMORY.md) with the v1.9 section —
       what an "episode" is, the summarise worker, auto-recall,
       what "decay" means (ranking, not deletion), how to disable.
@@ -455,12 +454,12 @@ container-per-plugin, file-drop-in plugins, auto-managed venvs).
 - [x] ADR-0035: entry-point group, plugin contract, manifest fields,
       config namespacing, lifecycle integration, capability
       ownership, security posture, rejected alternatives.
-- [ ] Plugin entry-point discovery + manifest validation: scan
+- [x] Plugin entry-point discovery + manifest validation: scan
       `importlib.metadata.entry_points(group="caesar.plugins")` at
       startup, validate `requires_caesar` semver constraint, refuse
       plugins that collide on `worker_id` or `capabilities` (logged
       + audited as `plugin.load.rejected`, no startup abort).
-- [ ] Plugin config injection: `PluginContext` carries the
+- [x] Plugin config injection: `PluginContext` carries the
       validated Pydantic settings model the plugin exposes,
       populated from `CAESAR_PLUGINS__<worker_id>__*`. Plugin never
       reads `os.environ` directly.

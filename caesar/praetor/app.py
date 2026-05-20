@@ -43,6 +43,7 @@ from caesar.memory.retention import RetentionSweeper
 from caesar.memory.semantic import SemanticIndexer
 from caesar.memory.summarise import MemorySummariser
 from caesar.metrics import register_app_collector, unregister_collector
+from caesar.plugins.loader import load_plugins
 from caesar.policy.allowlist import AllowlistPolicy
 from caesar.policy.engine import DenyAllPolicy, Policy
 from caesar.policy.yaml_loader import load_rules
@@ -397,6 +398,24 @@ def create_app(
                 worker = _build_inprocess_worker(
                     name, bus=bus, engine=engine, settings=settings, embedder=embedder
                 )
+                await worker.start()
+                workers.append(worker)
+            # ADR-0035: out-of-tree plugin workers discovered via the
+            # ``caesar.plugins`` entry-point group. Loaded after the
+            # in-process workers so collisions are detected against the
+            # already-attached set.
+            existing_capabilities: set[str] = set()
+            for w in workers:
+                existing_capabilities.update(w.capabilities)
+            plugin_workers = await load_plugins(
+                bus=bus,
+                audit=audit,
+                gateway=gateway,
+                settings=settings,
+                existing_worker_ids=[w.worker_id for w in workers],
+                existing_capabilities=existing_capabilities,
+            )
+            for worker in plugin_workers:
                 await worker.start()
                 workers.append(worker)
         elif settings.legion.inprocess_workers:

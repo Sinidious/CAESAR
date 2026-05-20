@@ -448,6 +448,29 @@ class ToolsSettings(BaseModel):
     notify: NotifyToolSettings = Field(default_factory=NotifyToolSettings)
 
 
+class PluginsSettings(BaseModel):
+    """Out-of-tree plugin loader configuration (ADR-0035).
+
+    Plugins are third-party Python packages declaring an entry point in
+    the ``caesar.plugins`` group. When enabled, Praetor scans
+    ``importlib.metadata.entry_points(group="caesar.plugins")`` at
+    lifespan start, validates each plugin against
+    :class:`PluginManifest`, and treats the resulting workers as
+    first-class members of the in-process Legion.
+
+    ``enabled`` (default true) lets an operator turn discovery off
+    without uninstalling anything — useful for triage. ``allowlist``
+    pins the surface to a named set of distributions for operators who
+    want a belt-and-braces guarantee that ``pip install`` somewhere
+    else can't surface a worker.
+    """
+
+    enabled: bool = True
+    # When set, only entries whose distribution name is in the list
+    # load. None (default) = no filtering.
+    allowlist: list[str] | None = None
+
+
 class ProactiveSettings(BaseModel):
     """Proactive trigger configuration (ADR-0030, ADR-0031).
 
@@ -506,6 +529,7 @@ class CaesarSettings(BaseSettings):
     metrics: MetricsSettings = Field(default_factory=MetricsSettings)
     tools: ToolsSettings = Field(default_factory=ToolsSettings)
     proactive: ProactiveSettings = Field(default_factory=ProactiveSettings)
+    plugins: PluginsSettings = Field(default_factory=PluginsSettings)
 
 
 @lru_cache(maxsize=1)
