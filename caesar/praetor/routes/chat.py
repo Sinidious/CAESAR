@@ -21,7 +21,7 @@ from caesar.db.audit import AuditLogger
 from caesar.db.settings_store import SettingsStore
 from caesar.ha.client import HAClient
 from caesar.legion.registry import WorkerRegistry
-from caesar.llm.gateway import ChatMessage, ChatResponse, LLMGateway
+from caesar.llm.gateway import ChatMessage, ChatResponse, LLMGateway, ToolDefinition
 from caesar.memory.facts import FactsStore
 from caesar.memory.recall import EpisodeRecaller
 from caesar.memory.templates import render_episodes_block, render_facts_block
@@ -85,6 +85,20 @@ def _get_episode_recaller(request: Request) -> EpisodeRecaller | None:
     return cast("EpisodeRecaller | None", getattr(request.app.state, "episode_recaller", None))
 
 
+def _get_plugin_tools(request: Request) -> list[ToolDefinition]:
+    """ADR-0035 v2.0 PR2: plugin-advertised LLM tools.
+
+    Populated at lifespan start from each loaded plugin's manifest.
+    Default empty list when no plugins are installed (or when bus is
+    disabled and the loader was skipped).
+    """
+
+    return cast(
+        list[ToolDefinition],
+        getattr(request.app.state, "plugin_tool_definitions", []),
+    )
+
+
 @router.post("/v1/chat", response_model=ChatResponseBody)
 async def chat(
     body: ChatRequest,
@@ -97,6 +111,7 @@ async def chat(
     settings_store: Annotated[SettingsStore, Depends(_get_settings_store)],
     facts_store: Annotated[FactsStore | None, Depends(_get_facts_store)],
     episode_recaller: Annotated[EpisodeRecaller | None, Depends(_get_episode_recaller)],
+    plugin_tools: Annotated[list[ToolDefinition], Depends(_get_plugin_tools)],
 ) -> ChatResponseBody:
     decision_id = uuid.uuid4().hex
     overridden_prompt = await settings_store.get_system_prompt()
@@ -133,7 +148,14 @@ async def chat(
                     max_chars=recall_cfg.max_chars,
                 )
 
-    graph = build_brain_graph(gateway=gateway, ha=ha, policy=policy, audit=audit, registry=registry)
+    graph = build_brain_graph(
+        gateway=gateway,
+        ha=ha,
+        policy=policy,
+        audit=audit,
+        registry=registry,
+        plugin_tools=plugin_tools,
+    )
     with CHAT_DURATION.time():
         state = await graph.ainvoke(
             {
