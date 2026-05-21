@@ -87,6 +87,11 @@ Issues = "https://github.com/sinidious/caesar/issues"
 Changelog = "https://github.com/sinidious/caesar/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
+# PEP 561: ``caesar/py.typed`` (an empty marker file) tells
+# type-checkers this distribution ships inline type hints, so
+# downstream consumers (including ADR-0035 plugins) get strict
+# mypy on every ``caesar.*`` import. Hatchling picks the marker up
+# from inside the ``caesar`` package by default.
 packages = ["caesar"]
 
 [tool.ruff]
