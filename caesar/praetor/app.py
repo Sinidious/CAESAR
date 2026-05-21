@@ -416,13 +416,31 @@ def create_app(
                 existing_capabilities=existing_capabilities,
             )
             plugin_tools: list[ToolDefinition] = []
+            loaded_plugin_ids: list[str] = []
+            rejected_plugins: list[dict[str, str | None]] = []
             for outcome in plugin_outcomes:
                 if outcome.worker is None or outcome.manifest is None:
+                    rejected_plugins.append(
+                        {
+                            "entry_point": outcome.entry_point_name,
+                            "reason": outcome.reason,
+                        }
+                    )
                     continue
                 await outcome.worker.start()
                 workers.append(outcome.worker)
                 plugin_tools.extend(outcome.manifest.tool_definitions)
+                loaded_plugin_ids.append(outcome.manifest.worker_id)
             app.state.plugin_tool_definitions = plugin_tools
+            if plugin_outcomes:
+                logger.info(
+                    "praetor.plugins_loaded",
+                    loaded=len(loaded_plugin_ids),
+                    rejected=len(rejected_plugins),
+                    tools=len(plugin_tools),
+                    worker_ids=loaded_plugin_ids,
+                    rejections=rejected_plugins or None,
+                )
         elif settings.legion.inprocess_workers:
             logger.warning(
                 "praetor.inprocess_workers_skipped",
