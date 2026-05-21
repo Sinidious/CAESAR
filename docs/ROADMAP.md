@@ -463,7 +463,7 @@ container-per-plugin, file-drop-in plugins, auto-managed venvs).
       validated Pydantic settings model the plugin exposes,
       populated from `CAESAR_PLUGINS__<worker_id>__*`. Plugin never
       reads `os.environ` directly.
-- [ ] Policy engine integration: plugin capabilities flow through
+- [x] Policy engine integration: plugin capabilities flow through
       the same `allowed_services` (or generalised ToolCall) path
       as in-tree workers. The Policy Engine cannot tell plugins
       from in-tree workers.
@@ -471,7 +471,7 @@ container-per-plugin, file-drop-in plugins, auto-managed venvs).
       demonstrating the full contract (entry point, manifest,
       settings model, capability, audit events). Lands as the
       canonical "what does a plugin look like" reference.
-- [ ] End-to-end test: register a synthetic plugin via
+- [x] End-to-end test: register a synthetic plugin via
       `importlib.metadata.entry_points` monkeypatch, exercise the
       lifespan path, assert the plugin's capability shows up in the
       registry and gates through the policy engine.

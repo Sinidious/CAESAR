@@ -27,7 +27,7 @@ from caesar.db.audit import AuditLogger
 from caesar.db.settings_store import SettingsStore
 from caesar.ha.client import HAClient
 from caesar.legion.registry import WorkerRegistry
-from caesar.llm.gateway import ChatMessage, LLMGateway
+from caesar.llm.gateway import ChatMessage, LLMGateway, ToolDefinition
 from caesar.log import get_logger
 from caesar.memory.facts import FactsStore
 from caesar.memory.recall import EpisodeRecaller
@@ -59,6 +59,7 @@ class ProactiveRunner:
         episode_recaller: EpisodeRecaller | None = None,
         episode_recall_enabled: bool = True,
         episode_recall_max_chars: int = 2048,
+        plugin_tools: list[ToolDefinition] | None = None,
     ) -> None:
         self._gateway = gateway
         self._ha = ha
@@ -75,6 +76,10 @@ class ProactiveRunner:
         self._episode_recaller = episode_recaller
         self._episode_recall_enabled = episode_recall_enabled
         self._episode_recall_max_chars = episode_recall_max_chars
+        # ADR-0035 v2.0 PR2: plugin-advertised LLM tools threaded into
+        # every proactive brain invocation so a scheduled / event-driven
+        # run can call plugin tools just like /v1/chat can.
+        self._plugin_tools = plugin_tools or []
 
     async def fire(self, trigger: Trigger) -> None:
         """Run ``trigger.prompt`` through the brain graph.
@@ -129,6 +134,7 @@ class ProactiveRunner:
             policy=self._policy,
             audit=self._audit,
             registry=self._registry,
+            plugin_tools=self._plugin_tools,
         )
         logger.info(
             "proactive.fire",

@@ -243,8 +243,16 @@ def build_brain_graph(
     audit: AuditLogger,
     registry: WorkerRegistry | None = None,
     max_iterations: int = MAX_ITERATIONS_DEFAULT,
+    plugin_tools: list[ToolDefinition] | None = None,
 ) -> Any:
-    """Compile the brain graph against the supplied collaborators."""
+    """Compile the brain graph against the supplied collaborators.
+
+    ``plugin_tools`` carries LLM-visible tools advertised by ADR-0035
+    plugins. Each tool's ``name`` is also the capability the brain
+    dispatches to; calls flow through the existing
+    :func:`_handle_generic_tool` path, so plugin tools are
+    policy-gated identically to in-tree tool workers.
+    """
 
     logger = get_logger("caesar.praetor.brain")
 
@@ -263,6 +271,14 @@ def build_brain_graph(
         tools.append(CALENDAR_READ_TOOL)
     if registry is not None and registry.find(NOTIFY_CAPABILITY):
         tools.append(NOTIFY_TOOL)
+    # ADR-0035 v2.0 PR2: plugin-advertised tools. Each tool's ``name``
+    # is also its capability id, so dispatch + policy share one
+    # identifier with no provenance bookkeeping needed at this layer.
+    plugin_tool_names: set[str] = set()
+    if plugin_tools:
+        for td in plugin_tools:
+            tools.append(td)
+            plugin_tool_names.add(td.name)
 
     async def _handle_call_service(use: ToolUse, decision_id: str) -> ToolResult:
         try:
@@ -484,6 +500,18 @@ def build_brain_graph(
                                 decision_id,
                                 tool="notify",
                                 capability=NOTIFY_CAPABILITY,
+                            )
+                        )
+                    elif use.name in plugin_tool_names:
+                        # ADR-0035: plugin tool. Capability == tool name
+                        # by manifest invariant, so dispatch + policy
+                        # share the same id with no extra bookkeeping.
+                        results.append(
+                            await _handle_generic_tool(
+                                use,
+                                decision_id,
+                                tool=use.name,
+                                capability=use.name,
                             )
                         )
                     else:

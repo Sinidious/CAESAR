@@ -122,6 +122,59 @@ def test_plugin_decorator_validates_requires_caesar() -> None:
         )
 
 
+def test_plugin_decorator_attaches_tool_definitions() -> None:
+    from caesar.llm.gateway import ToolDefinition
+
+    tool = ToolDefinition(name="test.example", description="t", input_schema={"type": "object"})
+
+    @plugin(
+        worker_id="example",
+        capabilities=["test.example"],
+        version="0.1.0",
+        requires_caesar=">=2,<3",
+        tool_definitions=[tool],
+    )
+    def factory(ctx: PluginContext) -> Worker:  # pragma: no cover
+        return _StubWorker(ctx.bus)
+
+    manifest = get_manifest(factory)
+    assert manifest is not None
+    assert manifest.tool_definitions == (tool,)
+
+
+def test_plugin_decorator_defaults_tool_definitions_to_empty() -> None:
+    @plugin(
+        worker_id="example",
+        capabilities=["test.example"],
+        version="0.1.0",
+        requires_caesar=">=2,<3",
+    )
+    def factory(ctx: PluginContext) -> Worker:  # pragma: no cover
+        return _StubWorker(ctx.bus)
+
+    manifest = get_manifest(factory)
+    assert manifest is not None
+    assert manifest.tool_definitions == ()
+
+
+def test_plugin_decorator_rejects_tool_not_in_capabilities() -> None:
+    from caesar.llm.gateway import ToolDefinition
+
+    rogue = ToolDefinition(
+        name="not.declared",
+        description="t",
+        input_schema={"type": "object"},
+    )
+    with pytest.raises(ValueError, match=r"tool_definition 'not\.declared'"):
+        plugin(
+            worker_id="example",
+            capabilities=["test.example"],
+            version="0.1.0",
+            requires_caesar=">=2,<3",
+            tool_definitions=[rogue],
+        )
+
+
 def test_plugin_manifest_is_frozen() -> None:
     from dataclasses import FrozenInstanceError
 

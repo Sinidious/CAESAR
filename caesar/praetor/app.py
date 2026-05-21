@@ -30,7 +30,7 @@ from caesar.legion.web_search import WebSearchClient, WebSearchWorker
 from caesar.legion.worker import Worker
 from caesar.llm.anthropic import AnthropicProvider
 from caesar.llm.embeddings import Embedder, StubEmbedder, VoyageEmbedder
-from caesar.llm.gateway import LLMGateway
+from caesar.llm.gateway import LLMGateway, ToolDefinition
 from caesar.llm.ollama import OllamaProvider
 from caesar.llm.openai import OpenAIProvider
 from caesar.llm.router import TaskRouter
@@ -43,7 +43,7 @@ from caesar.memory.retention import RetentionSweeper
 from caesar.memory.semantic import SemanticIndexer
 from caesar.memory.summarise import MemorySummariser
 from caesar.metrics import register_app_collector, unregister_collector
-from caesar.plugins.loader import load_plugins
+from caesar.plugins.loader import load_plugins_with_outcomes
 from caesar.policy.allowlist import AllowlistPolicy
 from caesar.policy.engine import DenyAllPolicy, Policy
 from caesar.policy.yaml_loader import load_rules
@@ -407,7 +407,7 @@ def create_app(
             existing_capabilities: set[str] = set()
             for w in workers:
                 existing_capabilities.update(w.capabilities)
-            plugin_workers = await load_plugins(
+            plugin_outcomes = await load_plugins_with_outcomes(
                 bus=bus,
                 audit=audit,
                 gateway=gateway,
@@ -415,9 +415,14 @@ def create_app(
                 existing_worker_ids=[w.worker_id for w in workers],
                 existing_capabilities=existing_capabilities,
             )
-            for worker in plugin_workers:
-                await worker.start()
-                workers.append(worker)
+            plugin_tools: list[ToolDefinition] = []
+            for outcome in plugin_outcomes:
+                if outcome.worker is None or outcome.manifest is None:
+                    continue
+                await outcome.worker.start()
+                workers.append(outcome.worker)
+                plugin_tools.extend(outcome.manifest.tool_definitions)
+            app.state.plugin_tool_definitions = plugin_tools
         elif settings.legion.inprocess_workers:
             logger.warning(
                 "praetor.inprocess_workers_skipped",
@@ -464,6 +469,7 @@ def create_app(
                 episode_recaller=episode_recaller,
                 episode_recall_enabled=settings.memory.episodes_recall.enabled,
                 episode_recall_max_chars=settings.memory.episodes_recall.max_chars,
+                plugin_tools=list(app.state.plugin_tool_definitions),
             )
             scheduler = Scheduler(
                 triggers_config.triggers,
@@ -584,6 +590,10 @@ def create_app(
     # triggers.yaml has at least one armed webhook trigger. Default
     # None gives the /v1/hook/* route a stable 404 contract.
     app.state.webhook_dispatcher = None
+    # ADR-0035 v2.0 PR2: list of LLM-visible plugin tools. Populated by
+    # the lifespan from loaded plugin manifests; default empty so the
+    # chat route can always read it via dependency injection.
+    app.state.plugin_tool_definitions = []
 
     app.middleware("http")(request_id_middleware)
     app.middleware("http")(dashboard_security_headers_middleware)
