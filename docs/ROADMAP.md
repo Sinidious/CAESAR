@@ -475,7 +475,7 @@ container-per-plugin, file-drop-in plugins, auto-managed venvs).
       `importlib.metadata.entry_points` monkeypatch, exercise the
       lifespan path, assert the plugin's capability shows up in the
       registry and gates through the policy engine.
-- [ ] Docs: new "Build a CAESAR plugin" page next to
+- [x] Docs: new "Build a CAESAR plugin" page next to
       [ADD-YOUR-OWN-TOOL.md](ADD-YOUR-OWN-TOOL.md). The existing
       page covers in-tree workers; the new one covers out-of-tree
       plugins. Link both ways.
