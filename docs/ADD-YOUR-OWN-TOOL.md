@@ -1,12 +1,21 @@
 # Add your own tool
 
-CAESAR's brain talks to the world through *tools*. Three ship with
-v1.3 — `calculator`, `web_search`, `calendar_read` — and the
-architecture is deliberately open so you can plug in your own
-without forking. This page walks through what's involved.
+CAESAR's brain talks to the world through *tools*. Several ship in-tree
+— `calculator`, `web_search`, `calendar_read`, `notify` — and the
+architecture is deliberately open so you can plug in your own. This
+page covers the **in-tree** path: write a worker as a PR against the
+CAESAR repo and ship it as part of the next release.
+
+> Looking for the **out-of-tree** path instead? See
+> [Build a CAESAR plugin](BUILD-A-PLUGIN.md). Plugins are
+> third-party PyPI packages that operators `pip install` — the
+> Worker base class is identical, but the wiring is automatic via
+> Python entry points instead of edits to `_build_inprocess_worker`.
 
 If you haven't read it yet, [ADR-0028](adr/0028-tools-beyond-ha.md)
-covers the *why*; this page is the *how*.
+covers the *why* of in-tree tools, and
+[ADR-0035](adr/0035-legion-plugin-loader.md) covers the *why* of
+out-of-tree plugins; this page is the in-tree *how*.
 
 ## The five moving parts
 

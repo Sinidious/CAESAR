@@ -75,6 +75,7 @@ nav:
   - Operations: OPERATIONS.md
   - Run a worker on another box: RUN-A-WORKER.md
   - Add your own tool: ADD-YOUR-OWN-TOOL.md
+  - Build a CAESAR plugin: BUILD-A-PLUGIN.md
   - Proactive CAESAR: PROACTIVE-CAESAR.md
   - Memory: MEMORY.md
   - Configuration: CONFIGURATION.md
