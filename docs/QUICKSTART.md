@@ -177,7 +177,9 @@ Pick what you actually want CAESAR to *do* and wire it in:
   for the trust boundaries.
 - **Add tools beyond the calculator** — web search (SearXNG),
   calendar read (CalDAV), or write your own. See
-  [Add your own tool](ADD-YOUR-OWN-TOOL.md).
+  [Add your own tool](ADD-YOUR-OWN-TOOL.md) for in-tree
+  contributions, or [Build a CAESAR plugin](BUILD-A-PLUGIN.md) for
+  a no-fork PyPI plugin operators install separately.
 - **Run a worker on another box** — multi-host Legion. See
   [Run a worker on another box](RUN-A-WORKER.md).
 - **Switch LLM providers** — Anthropic / OpenAI / fully-local
