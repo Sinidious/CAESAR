@@ -9,6 +9,29 @@ This file is maintained automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [0.6.0](https://github.com/Sinidious/CAESAR/compare/v0.5.0...v0.6.0) (2026-05-21)
+
+
+### Features
+
+* **dashboard:** per-cookie session records + revoke endpoints (SR-007 fu) ([#125](https://github.com/Sinidious/CAESAR/issues/125)) ([20b9fa5](https://github.com/Sinidious/CAESAR/commit/20b9fa547862684a0bac0a01eea97131b54dab3a))
+* **dashboard:** vendor htmx, drop unpkg from CSP (SR-010 fu) ([#122](https://github.com/Sinidious/CAESAR/issues/122)) ([19f25ce](https://github.com/Sinidious/CAESAR/commit/19f25cee5c96d4f162bd3e40a2bbced118d51e5a))
+* **plugins:** v2.0 PR1 — entry-point discovery + PluginContext (ADR-0035) ([#127](https://github.com/Sinidious/CAESAR/issues/127)) ([8a19d28](https://github.com/Sinidious/CAESAR/commit/8a19d28421189d06d5d025fb1963d8c6fd7062e8))
+* **plugins:** v2.0 PR2 — advertise plugin tools + policy gating (ADR-0035) ([#128](https://github.com/Sinidious/CAESAR/issues/128)) ([c0ceea1](https://github.com/Sinidious/CAESAR/commit/c0ceea1b75827e34648cfd8501c17877761e681c))
+* **policy:** extend allow-list to device_id/area_id/label_id/floor_id + data values (SR-005 fu) ([#123](https://github.com/Sinidious/CAESAR/issues/123)) ([11f5a7b](https://github.com/Sinidious/CAESAR/commit/11f5a7bbf171725782d3db798476dde91d5469a7))
+* **server:** bearer-token auth on /v1/chat + /v1/devices (SR-001 fu) ([#121](https://github.com/Sinidious/CAESAR/issues/121)) ([9e77c74](https://github.com/Sinidious/CAESAR/commit/9e77c749e4c04e9d89bd5bc3ce88cf3c33574a79))
+
+
+### Documentation
+
+* build-a-plugin page (v2.0 PR3, ADR-0035) ([#129](https://github.com/Sinidious/CAESAR/issues/129)) ([dcd4b27](https://github.com/Sinidious/CAESAR/commit/dcd4b27de4dffc74ada957382e820f68a5af22f1))
+* plan v2.0 — Legion plugin loader (ADR-0035) ([#118](https://github.com/Sinidious/CAESAR/issues/118)) ([a740699](https://github.com/Sinidious/CAESAR/commit/a740699fe2e97c474e2f3a6d0411e6e9ec412af4))
+* refresh ARCHITECTURE.md and GLOSSARY.md ([#134](https://github.com/Sinidious/CAESAR/issues/134)) ([ca4bd7a](https://github.com/Sinidious/CAESAR/commit/ca4bd7a1cb11013d338c58f825275df91bb82fa7))
+* refresh README + rewrite CONFIGURATION.md ([#132](https://github.com/Sinidious/CAESAR/issues/132)) ([4ad308e](https://github.com/Sinidious/CAESAR/commit/4ad308e33dfc2ed333e89cee03ddb22554244abb))
+* refresh SECURITY-MODEL.md ([#135](https://github.com/Sinidious/CAESAR/issues/135)) ([0834020](https://github.com/Sinidious/CAESAR/commit/083402051f6209edbefc634844fb4465d3f80944))
+* rewrite .env.example to match current schema ([#133](https://github.com/Sinidious/CAESAR/issues/133)) ([d003415](https://github.com/Sinidious/CAESAR/commit/d003415e8d3e83d3ba2fa7cacebdf9649ee95d2f))
+* **security:** flip SR-009 to Closed — v1.2 NKEY auth was never reflected in the gap table ([#120](https://github.com/Sinidious/CAESAR/issues/120)) ([bdb7360](https://github.com/Sinidious/CAESAR/commit/bdb7360b323a2d4e31ff88819b80963df33c8e34))
+
 ## [0.5.0](https://github.com/Sinidious/CAESAR/compare/v0.4.0...v0.5.0) (2026-05-19)
 
 
