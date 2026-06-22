@@ -47,7 +47,7 @@ jobs:
       id-token: write  # OIDC token for Sigstore signing + PyPI trusted publishers
       attestations: write  # record attestation in the repo's attestation list
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -108,7 +108,7 @@ jobs:
       id-token: write   # Sigstore OIDC
       attestations: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Derive image tag from release-please tag
         id: tag
